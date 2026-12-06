@@ -723,8 +723,36 @@ textarea.long-edit:focus { border-color: var(--accent); }
 
 /* Advanced view: header, the loop as one row of boxes, navigation and the session timeline, the pause band, the frames and their details. The terminal draws
    the same pieces in the same order (cli/tui/advancedview.ts). Covers the app; dialogs still go on top. */
-.adv-root { position: fixed; inset: 0; z-index: 48; background: var(--bg); display: flex; }
-.adv-root.hidden { display: none; }
+/* Advanced beside the chat: the strip above the transcript, the band above the composer, the inspector in the panel's place. Zoomed: one full window. */
+:root { --adv-w: clamp(340px, 36vw, 600px); }
+body.adv-open .app { grid-template-columns: 0 minmax(0, 1fr) 0 var(--adv-w); }
+body.adv-open .app.sidebar-open { grid-template-columns: var(--side-w) minmax(0, 1fr) 0 var(--adv-w); }
+body.adv-open .app .panel, body.adv-open .app .viewer, body.adv-open .scrim.for-panel { display: none; }
+.adv-root { grid-area: panel; min-width: 0; min-height: 0; display: flex; border-left: 1px solid var(--border); background: var(--bg2); outline: none; }
+.adv-root.hidden, .adv-strip-root.hidden, .adv-band-root.hidden { display: none; }
+.adv-root.zoom { position: fixed; inset: 0; z-index: 48; background: var(--bg); border-left: 0; }
+.adv-strip-root { border-bottom: 1px solid var(--border); background: var(--bg2); flex: none; }
+.adv-strip-root .adv { padding: 6px 14px 4px; gap: 6px; }
+.adv-band-root .adv { padding: 0 0 8px; }
+.adv-strip-root .adv-box .g, .adv-strip-root .adv-where { display: none; }
+.adv-strip-root .adv-arrow { padding: 0 1px; }
+.adv-strip-root .adv-box { gap: 4px; height: 26px; padding: 0 3px 0 8px; font-size: 12.5px; }
+.adv-strip-root .adv-box:not(:hover):not(:focus-within) .adv-pause:not(.on) { display: none; }
+.adv-strip-root .adv-box:not(:hover):not(:focus-within):not(:has(.adv-pause.on)) { padding-right: 8px; }
+.adv-strip-root .adv-name { flex: 0 1 auto; }
+.adv-flow.multi .adv-rails, .adv-flow.multi .adv-runner { display: none; }
+.adv.side { padding: 0; gap: 0; }
+.adv.side .adv-body { grid-template-columns: 1fr; grid-template-rows: minmax(90px, 38%) 1fr; gap: 0; }
+.adv.side .adv-list, .adv.side .adv-detail { border: 0; border-radius: 0; background: transparent; }
+.adv.side .adv-list { border-bottom: 1px solid var(--border); }
+.adv.side .adv-foot { padding: 4px 10px; border-top: 1px solid var(--border); }
+.adv-ihead { display: flex; align-items: baseline; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); box-shadow: inset 3px 0 0 transparent; }
+.adv-ititle { font-weight: 650; }
+.adv-root:focus-within .adv-ihead, .adv-root:focus .adv-ihead { box-shadow: inset 3px 0 0 var(--accent); background: var(--surface); }
+@media (max-width: 1000px) {
+  body.adv-open .app, body.adv-open .app.sidebar-open { grid-template-columns: 0 minmax(0, 1fr) 0 0; }
+  .adv-root:not(.zoom) { position: fixed; top: var(--top-h); right: 0; bottom: 0; width: min(420px, 92vw); z-index: 30; box-shadow: var(--shadow); }
+}
 .adv { display: flex; flex-direction: column; flex: 1; min-width: 0; padding: 8px 14px 6px; gap: 8px; font-size: 13px; }
 .adv .grow { flex: 1; }
 .adv kbd { font-family: var(--mono); font-size: 11px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--border2); background: var(--surface3); color: var(--muted); }
@@ -740,7 +768,7 @@ textarea.long-edit:focus { border-color: var(--accent); }
 .adv-chip.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
 .adv-chip.warn { color: var(--bg); background: var(--warn); border-color: var(--warn); font-weight: 650; }
 
-.mac-electron .adv-top { padding-left: 72px; }
+.mac-electron .adv-root.zoom .adv-top { padding-left: 72px; }
 .adv-slot { display: none; }
 .adv-strip { display: flex; align-items: flex-start; gap: 12px; }
 .adv-toggles { display: flex; gap: 6px; margin-left: auto; flex: none; }

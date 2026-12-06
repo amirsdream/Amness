@@ -54,6 +54,7 @@
     </aside>
 
     <main class="main" id="main">
+      <section id="advStripRoot" class="adv-strip-root hidden" aria-label="Advanced: the loop"></section>
       <div class="transcript" id="transcript">
         <div class="transcript-inner">
           <div id="empty" class="empty hidden">
@@ -67,6 +68,7 @@
       </div>
       <button id="jumpBottom" class="jump hidden" title="Scroll to the newest message">↓ Jump to latest</button>
       <div class="composer-wrap">
+        <div id="advBandRoot" class="adv-band-root hidden" aria-label="Advanced: the pause"></div>
         <div class="status hidden" id="status">
           <div class="status-row"><span class="spinner"></span><span id="statusText" class="status-text">Working…</span><span class="spacer"></span><button id="stopBtn" class="btn small danger" title="Stop the agent safely after the current step (Esc)">Stop</button></div>
           <div id="statusQueue"></div>
@@ -97,12 +99,12 @@
     </section>
 
     <aside class="panel" id="panel" aria-label="Workspace"></aside>
+    <aside id="advancedRoot" class="adv-root hidden" tabindex="-1" aria-label="Advanced: inspector"></aside>
     <div class="scrim for-panel" id="scrimPanel"></div>
     <div class="scrim for-side" id="scrimSide"></div>
   </div>
 
   <div id="prefsRoot"></div>
-  <div id="advancedRoot" class="adv-root hidden" aria-label="Advanced"></div>
   <div id="modalRoot"></div>
   <div id="toasts" class="toasts"></div>
   <input type="file" id="fileInput" accept="image/*" hidden>

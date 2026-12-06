@@ -146,7 +146,16 @@ test("actions and details at each pause point: the same list for both front ends
   assert.deepEqual(advancedData(v, book).flow, { from: "guards", to: "model", back: true }, "back to Model: the loop");
   const c = new Canvas(130, 30, 0); drawAdvanced(c, getTheme(), v, book);
   const top = Array.from({ length: 6 }, (_, y) => c.readRow(y)).join("\n");
-  assert.match(top, /─▶/); assert.match(top, /╰━◀━+ ↺ next step ━+╯/, "the loop line is lit\n" + top); assert.match(top, /●/, "the marker");
+  assert.match(top, /─▶/); assert.match(top, /╰━◀━+╯ ↺ next step/, "the loop line is lit\n" + top); assert.match(top, /●/, "the marker");
+  const rows = top.split("\n"), loopEnd = (r: string[]) => [...r.find((l) => l.includes("╯"))!].indexOf("╯"), mid = (r: string[], name: string) => { const l = [...r.find((x) => x.includes(name))!], i = l.join("").indexOf(name); return [...l.join("").slice(0, i)].length; };
+  assert.ok(loopEnd(rows) >= mid(rows, "Guards"), "a guard stepped in: the loop starts at Guards\n" + top);
+  // a plain step: Tools, then the next model call. The loop starts at Tools, not at Guards (the harness did not step in)
+  const v2 = new AdvancedView([{ t: "2026-01-01T00:00:00Z", ms: 0, kind: "chat", text: "one" }, { t: "2026-01-01T00:00:00Z", ms: 1, kind: "tool", name: "read_file", ok: true, result: "x" }], { live: true, title: "t" });
+  book.waiting = { point: pts[0], box: "model", edit: {}, since: 0, resolve: () => {} }; v2.end();
+  assert.deepEqual(advancedData(v2, book).flow, { from: "tools", to: "model", back: true });
+  const c2 = new Canvas(130, 30, 0); drawAdvanced(c2, getTheme(), v2, book);
+  const rows2 = Array.from({ length: 6 }, (_, y) => c2.readRow(y));
+  assert.ok(loopEnd(rows2) < mid(rows2, "Guards") && loopEnd(rows2) > mid(rows2, "Tools"), "the loop starts under Tools\n" + rows2.join("\n"));
   book.waiting = { point: pts[2], box: "tools", edit: {}, since: 0, resolve: () => {} }; v.go(0);
   v.move(-1); v.go(0); d = advancedData(v, book);
   assert.equal(d.paused!.on, false, "stepping back shows the frame"); assert.equal(d.detail[0].title, "Your message");
@@ -173,36 +182,55 @@ test("view: moving by frame, step, chat and box; filters; drawn on a canvas and 
   assert.match(advancedLines(v, book, 80, 20).join("\n"), /Advanced/);
 });
 
-test("terminal: /advanced opens over the chat, a pause on Tools stops the run before the call, c lets it go on", async () => {
+test("terminal: /advanced opens beside the chat; a pause on Tools stops the run before the call; c and Enter work from the empty input", async () => {
   const t = rig([call("read_file", { path: "a.txt" }), call("finish", { summary: "read it" })], { ui: "full", cols: 130, rows: 40, cfg: { mode: "yolo" } });
+  const ctrlX = "\x18";
   await t.start(); t.app.setMode("yolo");
   await t.submit("/advanced");
-  assert.ok(await t.until(() => /Advanced/.test(t.screen()) && /Guards/.test(t.screen())), t.screen());
+  assert.ok(await t.until(() => /Guards/.test(t.screen()) && /Inspector/.test(t.screen())), t.screen());
+  assert.match(t.screen(), /Ask anything/, "the chat input stays");
+  await t.key(ctrlX); assert.equal(t.app.advanced!.keys, "panel", "Ctrl+X moves the keys to the inspector");
   await t.key(KEY.tab); await t.type("b");                                              // focus moves from Model to Tools; b sets a pause there
   assert.equal(t.app.pauses.boxes.get("tools"), "always");
-  await t.key(KEY.esc); assert.equal(t.app.advanced, null);
-  await t.submit("read a.txt");
+  await t.type("z"); assert.ok(await t.until(() => /z back to the chat/.test(t.screen())), "z zooms\n" + t.screen());
+  await t.key(KEY.esc); assert.equal(t.app.advanced!.zoom, false, "Esc leaves the zoom");
+  await t.key(KEY.esc); assert.equal(t.app.advanced!.keys, "chat", "Esc gives the keys back to the input");
+  await t.submit("read a.txt");                                                            // typed with the view open
   assert.ok(await t.until(() => !!t.app.pauses.waiting), "the run paused");
-  assert.equal(t.app.pauses.waiting!.point.at, "tool"); assert.ok(t.app.advanced, "a pause opens the view again");
+  assert.equal(t.app.pauses.waiting!.point.at, "tool");
   assert.ok(await t.until(() => /PAUSED/.test(t.screen()) && /Waiting/.test(t.screen()) && /read_file arguments/.test(t.screen())), "the waiting row and the pending arguments show\n" + t.screen());
-  assert.match(t.screen(), / c  Continue .* s  Skip .* d  Deny/, "the actions for a tool call");
-  await t.key(KEY.esc); assert.ok(t.app.advanced, "Esc does not close the view while the run waits in it");
+  assert.match(t.screen(), / c  Continue .* s  Skip .* d  Deny/, "the actions for a tool call, in the band above the input");
+  assert.match(t.screen(), /read a\.txt/, "the chat is still on screen");
+  await t.key(KEY.esc); assert.ok(t.app.pauses.waiting, "a stray Esc does not stop the paused run");
   await t.type("e"); assert.ok(await t.until(() => /ctrl\+s save/.test(t.screen())), "e opens the editor in the terminal itself\n" + t.screen());
   await t.key(KEY.down); await t.key("\x05"); await t.type(', "start": 1'); await t.key("\x13");                        // ↓, end of line, type, ctrl+s
   assert.deepEqual(t.app.pauses.waiting!.edit.args, { path: "a.txt", start: 1 });
   assert.match(t.screen(), /arguments edited/);
-  await t.type("c");                                                                       // the pause stays set: c still finishes, a box pause stops before a call only
-  assert.ok(await t.until(() => t.idle()), "the run finished after one c");
+  await t.key(KEY.enter);                                                                  // Enter on the empty input continues
+  assert.ok(await t.until(() => t.idle()), "the run finished");
   assert.ok(t.app.traceBuf.some((l) => l.kind === "override" && /edited the arguments/.test(String(l.detail))), "the change is traced");
   assert.ok(t.app.traceBuf.some((l) => l.kind === "request"), "full recording was on while the view was open");
-  await t.key(KEY.esc); await t.key(KEY.ctrlD);
+  await t.submit("/advanced"); assert.equal(t.app.advanced, null, "a second /advanced closes it");
+  await t.key(KEY.ctrlD);
 });
 
-test("terminal inline: the Advanced view draws as lines and closes with Esc", async () => {
+test("terminal: while paused, a letter typed after other text goes into the input, not to the pause", async () => {
+  const t = rig([call("read_file", { path: "a.txt" }), call("finish", { summary: "read it" })], { ui: "full", cols: 100, rows: 40, cfg: { mode: "yolo" } });
+  await t.start(); t.app.setMode("yolo"); t.app.pauses.boxes.set("tools", "always");
+  await t.submit("read a.txt");
+  assert.ok(await t.until(() => !!t.app.pauses.waiting && /Inspector/.test(t.screen())), "paused, with the inspector docked on a narrow screen\n" + t.screen());
+  await t.type("x"); await t.type("c"); assert.ok(t.app.pauses.waiting, "c after text is typing"); assert.equal(t.app.editor.text, "xc");
+  assert.match(t.screen(), /clear the input to use the keys/);
+  t.app.editor.clear(); await t.type("c");
+  assert.ok(await t.until(() => t.idle()), "c on the empty input continues");
+  await t.key(KEY.ctrlD);
+});
+
+test("terminal inline: Advanced draws above the input; Ctrl+X moves the keys to it; q closes", async () => {
   const t = rig([say("hello")], { ui: "inline" }); await t.start();
   await t.submit("hi"); assert.ok(await t.until(() => t.idle()));
-  await t.submit("/advanced"); assert.ok(await t.until(() => /◆ Advanced/.test(t.screen())), t.screen());
-  await t.key(KEY.left); await t.key(KEY.esc); assert.equal(t.app.advanced, null);
+  await t.submit("/advanced"); assert.ok(await t.until(() => /◆ Advanced/.test(t.screen()) && /❯/.test(t.screen())), t.screen());
+  await t.key("\x18"); await t.key(KEY.left); await t.type("q"); assert.equal(t.app.advanced, null);
   await t.key(KEY.ctrlD);
 });
 

@@ -1304,7 +1304,7 @@ else api("/api/prefs").then((p) => { prefs = p || {}; }, () => {}).finally(() =>
 let adv = null;
 const advAct = async (body) => { const r = await tryApi("/api/advanced", body); if (r && r.ok === false && r.error) toast("warn", r.error); return r; };
 const ADV_WHEN = { model: "before each model call", tools: "before each tool call", finish: "when the model calls finish" };
-const ADV_NAV = "←→ frame · [ ] step · PgUp/PgDn chat · Space play · r replay · F fork · Esc close";
+const ADV_NAV = "←→ frame · [ ] step · PgUp/PgDn chat · Space play · r replay · F fork · z zoom · q close";
 function svgEl(tag, attrs) { const el = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs || {})) if (v !== undefined && v !== null && v !== false) el.setAttribute(k, String(v)); return el; }
 /** The strip with the loop: built once while the view is open and updated in place, so the marker glides on from where it is when the next frame comes. */
 let advFlow = null;
@@ -1312,7 +1312,7 @@ function advStrip() {
   if (advFlow) return advFlow;
   const pipe = h("div", { class: "adv-pipe" }), svg = svgEl("svg", { class: "adv-rails", "aria-hidden": "true" }), runner = h("div", { class: "adv-runner" });
   const toggles = h("div", { class: "adv-toggles" }), wrap = h("div", { class: "adv-flow" }, svg, pipe, runner);
-  advFlow = { el: h("div", { class: "adv-strip" }, wrap, toggles), pipe, svg, runner, toggles, wrap, at: undefined, box: undefined, anim: undefined };
+  advFlow = { el: h("div", { class: "adv-strip" }, wrap), pipe, svg, runner, toggles, wrap, at: undefined, box: undefined, anim: undefined };
   new ResizeObserver(() => { if (adv) advRails(adv, false); }).observe(wrap);
   return advFlow;
 }
@@ -1330,22 +1330,23 @@ function advPipeline(a) {
   f.toggles.replaceChildren(toggle("Pause at next", a.next, { op: "pauseNext" }, "Stop at the next point of any kind (.)"), toggle("Subagents", a.subagents, { op: "subagents" }, "Pauses also stop subagents (u)"));
   return f.el;
 }
-/** The rail under the boxes, the loop from Guards back to Model, the last move lit up, and the marker gliding to the current box. */
+/** The rail under the boxes, the loop back to Model (from Tools, or Guards when it stepped in), the last move lit up, and the marker gliding to the current box. */
 function advRails(a, move = true) {
   const f = advFlow; if (!f || !f.wrap.isConnected) return;
   const box = f.wrap.getBoundingClientRect(), at = (id) => { const el = f.pipe.querySelector(`[data-box="${id}"]`); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left - box.left + r.width / 2, y: r.bottom - box.top }; };
   const pts = a.boxes.map((b) => at(b.id)); if (pts.some((p) => !p)) return;
   const oneRow = Math.abs(pts[0].y - pts[7].y) < 2, y = pts[0].y + 9, deep = y + 34;
   f.svg.setAttribute("width", box.width); f.svg.setAttribute("height", box.height); f.svg.setAttribute("viewBox", `0 0 ${box.width} ${box.height}`); f.wrap.classList.toggle("multi", !oneRow);
-  const X = (id) => pts[a.boxes.findIndex((b) => b.id === id)]?.x, mx = X("model"), gx = X("guards"), fx = X(a.flow.from), tx = X(a.flow.to);
+  const X = (id) => pts[a.boxes.findIndex((b) => b.id === id)]?.x, mx = X("model"), fx = X(a.flow.from), tx = X(a.flow.to);
   const loopHot = a.flow.back && a.flow.to === "model", fwdHot = !a.flow.back && fx !== undefined && tx !== undefined && tx > fx;
+  const gx = X(loopHot && a.flow.from === "guards" ? "guards" : "tools");     // back to Model from where the step really ended: Tools, or Guards when the harness stepped in
   const loopD = `M ${gx} ${y} C ${gx} ${deep + 6}, ${mx} ${deep + 6}, ${mx} ${y + 4}`;
   f.svg.replaceChildren(...[
     svgEl("line", { x1: pts[0].x, y1: y, x2: pts[7].x, y2: y, class: "rail" }),
     fwdHot ? svgEl("line", { x1: fx, y1: y, x2: tx, y2: y, class: "rail hot" }) : null,
     svgEl("path", { d: loopD, class: `loop${loopHot ? " hot" : ""}` }),
     svgEl("path", { d: `M ${mx - 5} ${y + 11} L ${mx} ${y + 3} L ${mx + 5} ${y + 11}`, class: `loophead${loopHot ? " hot" : ""}` }),
-    Object.assign(svgEl("text", { x: (mx + gx) / 2, y: y + 0.75 * (deep + 6 - y) + 15, "text-anchor": "middle", class: `looplabel${loopHot ? " hot" : ""}` }), { textContent: "↺ next step" }),
+    Object.assign(svgEl("text", { x: gx + 14, y: y + 0.75 * (deep + 6 - y) + 4, "text-anchor": "start", class: `looplabel${loopHot ? " hot" : ""}` }), { textContent: "↺ next step" }),
   ].filter(Boolean));
   // the marker: from where it is now (mid-move too) through every box the run passed since the last draw (updates come in batches), forward along the
   // rail and back along a curve, as one smooth move
@@ -1378,11 +1379,30 @@ function advPaused(p) {
       p.on ? null : h("button", { class: "ghost tiny", onclick: () => advAct({ op: "end" }) }, "show it")),
     h("div", { class: "adv-actions" }, p.actions.map((x) => h("button", { class: x.tone || "", title: x.tip, onclick: () => advAct({ op: "action", act: x.act }) }, h("kbd", { text: x.key === "^C" ? "⌃C" : x.key }), " " + x.label))));
 }
+/** Zoomed: one full window of the same pieces. Off: Advanced sits beside the chat (strip above it, band above the composer, inspector on the right). */
+let advZoom = false;
+function setAdvZoom(on) { advZoom = on; drawAdvanced(); if (!on) input.focus(); else $("advancedRoot").focus(); }
+/** Put `parts` in `root`'s `.adv` shell, keeping the ones that did not change (the strip stays, so its marker's move goes on). */
+function advFill(root, parts, cls = "") {
+  root.classList.toggle("hidden", !parts.length);
+  if (!parts.length) { root.replaceChildren(); return; }
+  let shell = root.firstElementChild;
+  if (!shell || !shell.classList.contains("adv")) { shell = h("div", { class: "adv" }); root.replaceChildren(shell); }
+  shell.className = `adv ${cls}`.trim();
+  const kids = [...shell.children];
+  parts.forEach((el, k) => { if (kids[k] === el) return; if (kids[k]) kids[k].replaceWith(el); else shell.append(el); });
+  for (const extra of [...shell.children].slice(parts.length)) extra.remove();
+}
+const INPUT_PH = input.placeholder;
 function drawAdvanced() {
-  const root = $("advancedRoot");
-  if (!adv) { root.classList.add("hidden"); root.replaceChildren(); document.body.classList.remove("adv-open"); advFlow = null; return; }
+  const root = $("advancedRoot"), stripRoot = $("advStripRoot"), bandRoot = $("advBandRoot");
+  if (!adv) {
+    for (const r of [root, stripRoot, bandRoot]) { r.classList.add("hidden"); r.replaceChildren(); }
+    document.body.classList.remove("adv-open", "adv-zoom"); advFlow = null; advZoom = false; input.placeholder = INPUT_PH; return;
+  }
   const a = adv, p = a.paused, scroll = root.querySelector(".adv-detail")?.scrollTop ?? 0, sameFrame = root.dataset.at === `${a.cur}:${p?.on ? "w" : ""}`;
-  document.body.classList.add("adv-open"); root.classList.remove("hidden");
+  document.body.classList.add("adv-open"); document.body.classList.toggle("adv-zoom", advZoom); root.classList.toggle("zoom", advZoom);
+  input.placeholder = p && a.live ? "Enter continues · c n e … act on the pause · or type a message for later" : INPUT_PH;
   const where = a.total ? `chat ${a.chat || "–"}/${a.chats.length} · step ${a.step || "–"} · ${p?.on ? "waiting" : `frame ${a.cur + 1}/${a.total}`}` : "nothing recorded yet";
   const state = p ? h("span", { class: "adv-chip warn", text: "⏸ paused" }) : a.live ? h("span", { class: `adv-chip ${a.follow ? "ok" : ""}`, text: a.follow ? "● live" : "○ live", title: a.follow ? "Following new frames" : "End follows new frames again" }) : h("span", { class: "adv-chip", text: "saved trace" });
   const tbtn = (label, body, tip, cls = "ghost") => h("button", { class: cls, title: tip, onclick: () => advAct(body) }, label);
@@ -1392,43 +1412,54 @@ function drawAdvanced() {
   const waiting = p ? h("button", { class: `adv-item t-warn waiting${p.on ? " on" : ""}`, onclick: () => advAct({ op: "end" }) }, h("span", { class: "n" }), h("span", { class: "g", text: "⏸" }), h("span", { class: "tt", text: "Waiting" }), h("span", { class: "sm", text: p.where })) : null;
   const list = h("div", { class: "adv-list" }, a.list.map(item), waiting);
   const detail = h("div", { class: "adv-detail" }, a.detail.length ? a.detail.map(advSection) : h("div", { class: "muted pad", text: a.live ? "Send a message: every step of the run shows up here as it happens." : "This trace is empty." }));
-  const parts = [
-    h("div", { class: "adv-top" },
-      h("span", { class: "adv-title" }, h("span", { class: "logo", text: "◆" }), " Advanced"), h("span", { class: "muted adv-name", text: a.title }), h("span", { class: "grow" }),
-      h("span", { class: "adv-where", text: where }), state,
-      h("span", { class: "adv-div" }),
-      tbtn("Replay", { op: "replay" }, "Replay this chat through the harness as it is set now: no model calls; shows what it would do differently (r)"),
-      tbtn("Fork", { op: "fork" }, "New chat from exactly what the model saw at this step; your files stay as they are (F)"),
-      tbtn("Open…", { op: "picker" }, "Open a saved session of this project (o)"),
-      h("button", { class: "ghost icon", title: p ? "The run is paused: continue or stop it first" : "Close (Esc)", disabled: !!p && a.live, onclick: () => advAct({ op: "close" }) }, "✕")),
-    advPipeline(a),
-    h("div", { class: "adv-bar" },
-      h("div", { class: "adv-nav" },
-        tbtn("⏮", { op: "home" }, "First (Home)"), tbtn("« chat", { op: "chat", d: -1 }, "Previous chat (PgUp)"), tbtn("‹ step", { op: "step", d: -1 }, "Previous step ([)"), tbtn("←", { op: "move", d: -1 }, "Previous frame (←)"),
-        tbtn(a.playing ? "❚❚" : "▶", { op: "play" }, a.playing ? "Stop playing (Space)" : "Play: one frame at a time (Space)"),
-        tbtn("→", { op: "move", d: 1 }, "Next frame (→)"), tbtn("step ›", { op: "step", d: 1 }, "Next step (])"), tbtn("chat »", { op: "chat", d: 1 }, "Next chat (PgDn)"), tbtn("⏭", { op: "end" }, "Newest, and follow (End)")),
-      timeline,
-      h("select", { class: "adv-in", title: "Show only one box (f)", onchange: (e) => advAct({ op: "filter", box: e.target.value || undefined }) }, h("option", { value: "", text: "Every box" }), a.boxes.map((b) => h("option", { value: b.id, text: `Only ${b.label}`, ...(a.filter === b.id ? { selected: true } : {}) })))),
-    p ? advPaused(p) : h("div", { class: "adv-slot" }),
-    h("div", { class: "adv-body" }, list, detail),
-    h("div", { class: "adv-foot", text: ADV_NAV })];
-  let shell = root.firstElementChild;
-  if (!shell || !shell.classList.contains("adv")) { shell = h("div", { class: "adv" }); root.replaceChildren(shell); }
-  const kids = [...shell.children];
-  parts.forEach((el, k) => { if (kids[k] === el) return; if (kids[k]) kids[k].replaceWith(el); else shell.append(el); });
+  const closeBtn = h("button", { class: "ghost icon", title: p && a.live ? "The run is paused: continue or stop it first" : "Close Advanced (q, or /advanced again)", disabled: !!p && a.live, onclick: () => advAct({ op: "close" }) }, "✕");
+  const zoomBtn = h("button", { class: "ghost icon", title: advZoom ? "Back beside the chat (z or Esc)" : "Zoom: one full window (z)", onclick: () => setAdvZoom(!advZoom) }, advZoom ? "⤡" : "⤢");
+  const top = h("div", { class: "adv-top" },
+    h("span", { class: "adv-title" }, h("span", { class: "logo", text: "◆" }), " Advanced"), h("span", { class: "muted adv-name", text: a.title }), h("span", { class: "grow" }),
+    h("span", { class: "adv-where", text: where }), state,
+    h("span", { class: "adv-div" }),
+    tbtn("Replay", { op: "replay" }, "Replay this chat through the harness as it is set now: no model calls; shows what it would do differently (r)"),
+    tbtn("Fork", { op: "fork" }, "New chat from exactly what the model saw at this step; your files stay as they are (F)"),
+    tbtn("Open…", { op: "picker" }, "Open a saved session of this project (o)"), zoomBtn, closeBtn);
+  const strip = advPipeline(a);
+  top.insertBefore(advFlow.toggles, top.querySelector(".adv-div"));
+  const bar = h("div", { class: "adv-bar" },
+    h("div", { class: "adv-nav" },
+      tbtn("⏮", { op: "home" }, "First (Home)"), tbtn("« chat", { op: "chat", d: -1 }, "Previous chat (PgUp)"), tbtn("‹ step", { op: "step", d: -1 }, "Previous step ([)"), tbtn("←", { op: "move", d: -1 }, "Previous frame (←)"),
+      tbtn(a.playing ? "❚❚" : "▶", { op: "play" }, a.playing ? "Stop playing (Space)" : "Play: one frame at a time (Space)"),
+      tbtn("→", { op: "move", d: 1 }, "Next frame (→)"), tbtn("step ›", { op: "step", d: 1 }, "Next step (])"), tbtn("chat »", { op: "chat", d: 1 }, "Next chat (PgDn)"), tbtn("⏭", { op: "end" }, "Newest, and follow (End)")),
+    timeline,
+    h("select", { class: "adv-in", title: "Show only one box (f)", onchange: (e) => advAct({ op: "filter", box: e.target.value || undefined }) }, h("option", { value: "", text: "Every box" }), a.boxes.map((b) => h("option", { value: b.id, text: `Only ${b.label}`, ...(a.filter === b.id ? { selected: true } : {}) }))));
+  const band = p ? advPaused(p) : null, body = h("div", { class: "adv-body" }, list, detail);
+  if (advZoom) {
+    advFill(stripRoot, []); advFill(bandRoot, []);
+    advFill(root, [top, strip, bar, band ?? h("div", { class: "adv-slot" }), body, h("div", { class: "adv-foot", text: ADV_NAV })], "zoomed");
+  } else {
+    advFill(stripRoot, [top, strip, bar]);
+    advFill(bandRoot, band ? [band] : []);
+    const head = h("div", { class: "adv-ihead" }, h("span", { class: "adv-ititle", text: "Inspector" }), h("span", { class: "muted small", text: "Ctrl+X to use the keys here · Esc back to the chat" }));
+    advFill(root, [head, body, h("div", { class: "adv-foot", text: ADV_NAV })], "side");
+  }
   root.dataset.at = `${a.cur}:${p?.on ? "w" : ""}`;
   advRails(a);
   if (sameFrame) root.querySelector(".adv-detail").scrollTop = scroll;
   root.querySelector(".adv-item.on")?.scrollIntoView({ block: "nearest" });
 }
+// Keys. The composer keeps its keys, except Ctrl+X (to the inspector and back) and, while the run is paused and the composer is empty, the action
+// letters and Enter (continue). In the inspector, or zoomed, the view's keys work; Esc goes back (out of the zoom, then to the chat).
 document.addEventListener("keydown", (e) => {
   if (!adv || $("modalRoot").children.length) return;
-  const t = e.target; if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.tagName === "SELECT")) return;
-  const k = e.key, go = (body) => { e.preventDefault(); e.stopPropagation(); advAct(body); };
-  const act = adv.paused && adv.live && !e.metaKey && !e.altKey && adv.paused.actions.find((x) => (x.key === "^C" ? e.ctrlKey && k === "c" : !e.ctrlKey && x.key === k));
+  const t = e.target, k = e.key, inInput = t === input, go = (body) => { e.preventDefault(); e.stopPropagation(); advAct(body); };
+  if (e.ctrlKey && !e.metaKey && k === "x") { e.preventDefault(); e.stopPropagation(); if (inInput) $("advancedRoot").focus(); else if (advZoom) setAdvZoom(false); else input.focus(); return; }
+  if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.tagName === "SELECT") && !(inInput && !input.value)) return;
+  const paused = adv.paused && adv.live, act = paused && !e.metaKey && !e.altKey && adv.paused.actions.find((x) => (x.key === "^C" ? e.ctrlKey && k === "c" : !e.ctrlKey && x.key === k));
   if (act) return go({ op: "action", act: act.act });
+  if (inInput) { if (paused && k === "Enter" && !e.shiftKey) go({ op: "action", act: "continue" }); return; }
   if (e.ctrlKey || e.metaKey) return;
-  if (k === "Escape") go({ op: "close" }); else if (k === "ArrowLeft") go({ op: "move", d: -1 }); else if (k === "ArrowRight") go({ op: "move", d: 1 });
+  const own = () => { e.preventDefault(); e.stopPropagation(); };
+  if (k === "Escape") { own(); if (advZoom) setAdvZoom(false); else input.focus(); }
+  else if (k === "z") { own(); setAdvZoom(!advZoom); } else if (k === "q") go({ op: "close" });
+  else if (k === "ArrowLeft") go({ op: "move", d: -1 }); else if (k === "ArrowRight") go({ op: "move", d: 1 });
   else if (k === "[") go({ op: "step", d: -1 }); else if (k === "]") go({ op: "step", d: 1 }); else if (k === "PageUp") go({ op: "chat", d: -1 }); else if (k === "PageDown") go({ op: "chat", d: 1 });
   else if (k === "r") go({ op: "replay" }); else if (k === "F") go({ op: "fork" }); else if (k === "u") go({ op: "subagents" }); else if (k === "o") go({ op: "picker" });
   else if (k === "Home") go({ op: "home" }); else if (k === "End") go({ op: "end" }); else if (k === " ") go({ op: "play" }); else if (k === ".") go({ op: "pauseNext" });

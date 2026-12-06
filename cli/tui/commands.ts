@@ -441,6 +441,7 @@ export function buildCommands(): Cmd[] {
         if (names.length !== 1) return a.say(names.length ? `${names.length} sessions start with ${x}: give more of the id, or use /advanced list` : `no saved trace starts with ${x}: /advanced list shows them`, dim);
         return a.openAdvanced(join(dir, names[0]));
       }
+      if (a.advanced?.live) return a.closeAdvanced();      // a second /advanced closes it
       a.openAdvanced();
     } },
     { name: "loop", alias: "trace", help: "step-by-step trace of the agent loop: model turns, tools, guards", live: true, run: (a) => {

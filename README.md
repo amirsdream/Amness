@@ -84,9 +84,11 @@ More screenshots (subagents, the loop view, themes) are in the [step-by-step gui
 
 ## Advanced mode: see and pause every step
 
-Normal use stays simple. When you want to look inside, `/advanced` (or **Inspect → Advanced**) shows the session as eight boxes in a row: **You → Hooks → Context → Model → Tools → Guards → Finish → Answer**. The box that is running lights up. A dot moves from box to box as the run goes on, and a curved line from **Guards** back to **Model** shows the loop to the next step.
+Normal use stays simple. When you want to look inside, `/advanced` (or **Inspect → Advanced**) shows the session as eight boxes in a row: **You → Hooks → Context → Model → Tools → Guards → Finish → Answer**. The box that is running lights up. A dot moves from box to box as the run goes on, and a curved line back to **Model** shows the loop to the next step: from **Tools**, or from **Guards** when a guard stepped in.
 
-<p align="center"><img src="docs/images/advanced-terminal.png" alt="The Advanced view in the terminal: the boxes with the dot on Tools, the run paused before sh with the arguments edited to npm test, the actions, the frames and the Waiting row" width="900"></p>
+Advanced opens beside the chat, not over it. The boxes sit above the chat, the frames and their details take the place of the side panel, and a paused run shows its actions just above the message box. You can keep chatting while you look. `Ctrl+X` moves the keys between the message box and the frames, and `z` zooms the view to the whole screen.
+
+<p align="center"><img src="docs/images/advanced-terminal.png" alt="The full-screen terminal with Advanced open beside the chat: the boxes with the dot on Tools above the chat, the run paused before sh with the arguments edited to npm test, the actions above the message box, and the frames with the Waiting row on the right" width="900"></p>
 
 Here a pause on **Tools** stopped the run before `sh` ran `npm test -- --watch`. The arguments were changed to `npm test`, and `c` lets the run go on. (A scripted run, made for the picture.)
 
@@ -98,7 +100,7 @@ Here a pause on **Tools** stopped the run before `sh` ran `npm test -- --watch`.
 
 The desktop app has the same view and the same actions, as buttons with their keys:
 
-<p align="center"><img src="docs/images/advanced.png" alt="The Advanced view in the desktop app: the boxes in one row with the loop under them, the run paused before edit_file, the actions, the Waiting row and the arguments it is about to use" width="900"></p>
+<p align="center"><img src="docs/images/advanced.png" alt="The desktop app with Advanced open beside the chat: the boxes and the loop above the chat, the run paused before edit_file with its actions above the message box, and the Waiting row and the arguments it is about to use on the right" width="900"></p>
 
 Full recording (each request, the thinking, diffs, hook runs) is on while the view is open or a pause is set, or always with `/set fullTrace on`. On 84 recorded sessions it made traces 1.6 times larger. Traces are kept under 200 MB per project (`/set traceLimitMb <n>`). Details: [Advanced](docs/advanced.md).
 
@@ -230,13 +232,13 @@ More plugin ideas (finish gates, policies, loop strategies, custom metrics) are 
 ❯ /advanced
 ```
 
-Press `Tab` until **Tools** is chosen, press `b` (a pause on every tool call), then `Esc`. Now ask for something:
+Press `Ctrl+X` (the keys go to the frames), press `Tab` until **Tools** is chosen, press `b` (a pause on every tool call), then `Esc` (the keys go back to the message box). The view stays open beside the chat. Now ask for something:
 
 ```
 ❯ run the tests and fix what fails
 ```
 
-**What happens.** Before the first tool call runs, the run stops and the Advanced view opens with "⏸ Paused before sh runs". Press `e` to edit the arguments (for example remove a `--watch` flag), `s` to skip the call, or `d` to deny it with a reason. Press `c` to go on, or `n` to go on and stop again at the next call. The timeline marks every change you made.
+**What happens.** Before the first tool call runs, the run stops and the Advanced view opens with "⏸ Paused before sh runs". Press `e` to edit the arguments (for example remove a `--watch` flag), `s` to skip the call, or `d` to deny it with a reason. Press `c` (or `Enter` on the empty message box) to go on, or `n` to go on and stop again at the next call. The timeline marks every change you made.
 
 **Why it is useful.** You can test an idea about the loop (a hint, a different argument, a guard switched off) on a real run, without changing any code. Then `r` replays the chat with the harness as it is now, to see what a settings change would do. See [Advanced](docs/advanced.md).
 

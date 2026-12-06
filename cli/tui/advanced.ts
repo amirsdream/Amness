@@ -45,7 +45,8 @@ export class PauseBook {
 export type Source = { live: true; title: string } | { live: false; title: string; file?: string };
 
 export class AdvancedView {
-  lc: Lifecycle; cur = 0; follow = true; /** on the waiting row (while the run waits): End or → past the newest frame */ atWait = true; focus: Box = "model"; filter?: Box; scroll = 0; playing = false; source: Source;
+  lc: Lifecycle; cur = 0; follow = true; /** on the waiting row (while the run waits): End or → past the newest frame */ atWait = true; focus: Box = "model";
+  /** one full screen instead of beside the chat */ zoom = false; /** where the keys go: the chat input, or the inspector (Ctrl+X moves them) */ keys: "chat" | "panel" = "chat"; filter?: Box; scroll = 0; playing = false; source: Source;
   /** The marker that moves between the boxes in the terminal (column, and when it set off from where): drawn by cli/tui/advancedview.ts. */
   runner?: { at: number; box: string; from: number; hops: string[]; t0: number; ms: number };
   /** the marker is moving until then: the full-screen UI draws again until it arrives */ animUntil = 0;
@@ -222,7 +223,9 @@ export function advancedKey(app: App, v: AdvancedView, k: Key): boolean {
   const book = app.pauses, w = v.live ? book.waiting : undefined, ch = k.name === "char" && !k.ctrl && !k.alt ? k.text ?? "" : "";
   const action = w && ch ? pauseActions(w.point, w.edit).find((a) => a.key === ch) : undefined;
   if (action) { void runPauseAction(app, action.act); return true; }
-  if (k.name === "escape" || ch === "q") { app.closeAdvanced(); return true; }
+  if (ch === "q") { app.closeAdvanced(); return true; }
+  if (ch === "z") { v.zoom = !v.zoom; v.keys = "panel"; app.full?.invalidate(); app.render(); return true; }
+  if (k.name === "escape" || (k.ctrl && k.name === "x")) { if (v.zoom && k.name === "escape") v.zoom = false; else { v.zoom = false; v.keys = "chat"; } app.full?.invalidate(); app.render(); return true; }
   if (k.name === "left") { v.move(-1); v.stopPlay(); } else if (k.name === "right") { v.move(1); v.stopPlay(); }
   else if (ch === "[") v.step(-1); else if (ch === "]") v.step(1);
   else if (k.name === "pageup") v.chat(-1); else if (k.name === "pagedown") v.chat(1);

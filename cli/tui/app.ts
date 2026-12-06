@@ -26,7 +26,7 @@ import { bold, cyan, dim, gray, green, magenta, red, yellow } from "../ui.ts";
 import { BlockStore } from "./blocks.ts";
 import { buildCommands, type Cmd } from "./commands.ts";
 import { FullView } from "./full.ts";
-import { AdvancedView, PauseBook, advancedKey, pauseHelp } from "./advanced.ts";
+import { AdvancedView, PauseBook, advancedKey, pauseActions, pauseHelp, runPauseAction } from "./advanced.ts";
 import { advancedLines } from "./advancedview.ts";
 import { boxOfPause } from "./lifecycle.ts";
 import { loadCustomCommands } from "./custom.ts";
@@ -401,9 +401,10 @@ export class App {
     if (this.overlay) {
       const d = this.overlay.render(w), at = live.length;
       live.push(...d.lines); if (d.cursor) cursor = { row: at + d.cursor.row, col: d.cursor.col };
-    } else if (this.advanced) {
+    } else if (this.advanced && (this.advanced.zoom || this.advanced.keys === "panel")) {
       live.push(...advancedLines(this.advanced, this.pauses, w, Math.max(8, this.screen.rows - 6)));
     } else {
+      if (this.advanced) live.push(...advancedLines(this.advanced, this.pauses, w, Math.max(0, Math.min(6, this.screen.rows - 18)), { chat: true }));
       live.push("");                                                              // breathing room above the input box
       if (this.sugg) live.push(...this.suggLines(w));
       live.push(gray("─".repeat(w)));
@@ -420,6 +421,7 @@ export class App {
   private styleInput(l: string) { return l.replace(/(@[^\s]+)/g, (m) => cyan(m)).replace(/\[Pasted text #\d+ \+\d+ lines?\]/g, (m) => magenta(m)); }
   private hint() {
     if (this.editing) return `editing your message ${this.editing.turn + 1} · enter resends it from there · esc cancels`;
+    if (this.advanced && this.editor.empty) return this.pauses.waiting && this.advanced.live ? "paused · enter or c continues · n steps · e edits · ctrl+x inspector" : "advanced · ctrl+x inspector · /advanced closes";
     if (!this.editor.empty) return this.running ? "enter queues your message" : undefined;
     if (this.running) return "type to steer · esc to interrupt";
     const p = this.ctxPct;
@@ -453,7 +455,7 @@ export class App {
     if (this.pager) return this.pager.key(k);
     if (this.overlay instanceof TextOverlay && (k.name === "paste" || (k.name === "char" && !k.ctrl && !k.alt && k.text !== "q"))) { this.overlay.done(); this.schedule(); return this.handleKey(k); }   // typing closes a report window and goes on into the input box
     if (this.overlay) { this.overlay.key(k); this.schedule(); return; }
-    if (this.advanced) { if (k.ctrl && k.name === "c") return this.ctrlC(); advancedKey(this, this.advanced, k); return; }
+    if (this.advanced && this.advancedChatKey(this.advanced, k)) return;
     if (this.full?.find && this.full.findKey(k)) return this.render();
     const ed = this.editor;
     if (this.cfg.vim && this.vim.mode === "normal" && !this.sugg) {                      // vim normal mode: keys move and edit instead of typing
@@ -760,6 +762,22 @@ export class App {
     this.render();
   }
   /** The live run waits at a pause shown in this view: the view stays on it (say so) until you continue or stop. */
+  /**
+   * Keys while Advanced is open. Zoomed, or with the keys on the inspector (Ctrl+X), they all go to the view. Otherwise the chat input keeps them, except
+   * Ctrl+X, and, while the run is paused and the input is empty, the action letters (c, n, e, …) and Enter, which continues. False: the chat handles it.
+   */
+  private advancedChatKey(v: AdvancedView, k: Key): boolean {
+    if (k.ctrl && k.name === "c") { this.ctrlC(); return true; }
+    if (v.zoom || v.keys === "panel") { advancedKey(this, v, k); return true; }
+    if (k.ctrl && k.name === "x") { v.keys = "panel"; this.render(); return true; }
+    const w = v.live ? this.pauses.waiting : undefined;
+    if (!w || !this.editor.empty || this.sugg) return false;
+    if (k.name === "enter" && !k.shift && !k.alt) { void runPauseAction(this, "continue"); return true; }
+    if (k.name === "escape") { this.toast("the run is paused: Enter continues, n steps, Ctrl+C stops it", "warn"); this.render(); return true; }   // not a stray stop
+    const ch = k.name === "char" && !k.ctrl && !k.alt ? k.text ?? "" : "", a = ch ? pauseActions(w.point, w.edit).find((x) => x.key === ch) : undefined;
+    if (a) { void runPauseAction(this, a.act); return true; }
+    return false;
+  }
   private pausedHere() { if (!this.pauses.waiting || !this.advanced?.live) return false; this.toast("the run is paused: continue (c) or stop it (Ctrl+C) first", "warn"); this.render(); return true; }
   closeAdvanced() {
     if (this.pauses.waiting && this.advanced?.live) { this.toast("the run is paused: c continues, n steps, Ctrl+C stops it", "warn"); this.render(); return; }

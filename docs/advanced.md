@@ -10,7 +10,7 @@ In this page you will learn:
 - how to replay a chat with your current settings, or fork a new chat from any step
 - how much is recorded, and how to limit the space it takes
 
-<p align="center"><img src="images/advanced.png" alt="The Advanced view in the desktop app: the eight boxes in one row with the loop under them, the run paused before edit_file, the actions, the Waiting row and the arguments it is about to use" width="900"></p>
+<p align="center"><img src="images/advanced.png" alt="The desktop app with Advanced open beside the chat: the eight boxes and the loop above the chat, the run paused before edit_file with its actions above the message box, and the inspector on the right with the Waiting row and the arguments it is about to use" width="900"></p>
 
 ## Open the Advanced view
 
@@ -36,9 +36,21 @@ In this page you will learn:
 
    Pick a session from the list. You can also give the start of a session id: `/advanced 20261115`.
 
-3. To close it, press `Esc` (or type `/advanced off`). While the run waits at a pause, the view stays open until you continue or stop the run.
+3. To close it, type `/advanced` again (or `/advanced off`). You can also press `q` when the keys are on the inspector (see below). While the run waits at a pause, the view stays open until you continue or stop the run.
 
 The view works in the full-screen terminal, in the inline terminal (as text, without the diagram) and in the desktop app. `/loop` still shows the short list of the last run.
+
+### Where it shows: beside the chat
+
+Advanced does not replace your chat. The chat and the message box stay, so you can keep talking to the agent while you look inside:
+
+- The **loop strip** (the boxes, the dot and the timeline) sits above the chat.
+- The **inspector** (the list of frames and their details) takes the place of the side panel on the right. In a terminal narrower than 120 columns, it sits above the message box instead. In a narrow desktop window, it slides in from the right.
+- When the run is paused, the **pause band** with its actions sits just above the message box.
+
+To see more at once, press `z` to *zoom*: the same pieces fill the whole screen or window. Press `z` or `Esc` to go back to the chat. In the desktop app, the `⤢` button does the same.
+
+**Where your keys go.** The message box keeps your keys, so typing works as usual. Press `Ctrl+X` to move the keys to the inspector: then the arrow keys and the other keys in the table below work there. Press `Esc` (or `Ctrl+X` again) to give the keys back to the message box. In the desktop app, clicking in the inspector also moves the keys there.
 
 ## Move through a session
 
@@ -60,15 +72,15 @@ A *frame* is one thing that happened, for example one tool call or one model rep
 Under the boxes there is a rail with a dot. The dot moves to the current box as the run goes on. It passes through every box the run visited, even when frames come quickly. The arrows of the last move light up:
 
 - A move forward (for example **Model** to **Tools**) lights the arrows and the rail between the two boxes.
-- The curved line from **Guards** back to **Model** is the loop: the next step. It lights up when the run goes back to **Model**, and the dot travels along it.
+- The curved line back to **Model** is the loop: the next step. In a normal step it starts at **Tools**, because the run goes from the tools straight to the next model call. It starts at **Guards** only when a guard stepped in during that step (a nudge, a loop guard, a repaired call). It lights up when the run goes back to **Model**, and the dot travels along it.
 
-In the terminal the dot is `●`, and the loop is the line `╰─◀── ↺ next step ──╯` under the boxes. The inline terminal (without full screen) shows the arrows and the loop, but the dot does not move.
+In the terminal the dot is `●`, and the loop is the line `╰─◀───╯ ↺ next step` under the boxes. The inline terminal (without full screen) shows the arrows and the loop, but the dot does not move.
 
 Under the diagram is a **timeline** of the whole session. Each chat is one part of it. Colours mark what went wrong: yellow for a warning (a guard, a rejected finish), red for an error (a failed call, a denied action). Click the timeline to jump there.
 
-Below are two panels: the list of frames, and the **details** of the current frame.
+The inspector has two parts: the list of frames, and the **details** of the current frame.
 
-**Keys in the terminal:**
+**Keys in the inspector** (press `Ctrl+X` first, or zoom with `z`):
 
 | Key | What it does |
 |---|---|
@@ -84,11 +96,13 @@ Below are two panels: the list of frames, and the **details** of the current fra
 | `r` | Replay this chat with the harness as it is set now (see below) |
 | `F` | Fork: a new chat from exactly what the model saw at this step (see below) |
 | `o` | Open another session |
-| `Esc` | Close the view |
+| `z` | Zoom: the view fills the screen (press again to go back) |
+| `Esc` | Leave the zoom, or give the keys back to the message box |
+| `q` | Close the view |
 
 With the mouse, you can click a box, a frame or the timeline, and scroll the details with the wheel. The desktop app has the same keys, plus buttons for each move.
 
-**Example.** A run ended with "finish rejected". Open `/advanced`, choose the **Finish** box with `Tab`, and press `Enter`. The details show the rejection and its reason, for example "the record does not support your summary: no test command ran". Press `[` to go back one step and see what the model did just before.
+**Example.** A run ended with "finish rejected". Open `/advanced`, press `Ctrl+X`, choose the **Finish** box with `Tab`, and press `Enter`. The details show the rejection and its reason, for example "the record does not support your summary: no test command ran". Press `[` to go back one step and see what the model did just before.
 
 **Limits and common problems.**
 
@@ -112,14 +126,16 @@ You can put a pause on three boxes. It works like a debugger: a pause stops the 
 
 **How to use it.**
 
-1. Open `/advanced`.
+1. Open `/advanced` and press `Ctrl+X` to move the keys to the inspector.
 2. Choose a box with `Tab`, then press `b`. Press `b` again to pause only **once**, and a third time to remove the pause. In the desktop app, click the small `⏸` button on the box.
 3. Press `.` to pause at the next point, whatever box it is in. Press `u` to choose whether pauses also stop subagents (on by default).
-4. Press `Esc` to go back to the chat, and send your message. (While the view is open, it uses the keys for itself.)
+4. Press `Esc` to give the keys back to the message box, and send your message. The view stays open beside the chat.
 5. When the run reaches the box, it stops. The view opens if it was closed, the box turns yellow, and the **Waiting** row at the end of the list is selected. Its details show what is about to happen, with your changes in: the next request, the reply, the call's arguments, the result, or the finish summary.
-6. Change what you want, then press `c` to continue to the next pause you set, or `n` to stop at the very next point.
+6. Change what you want, then press `c` (or `Enter`) to continue to the next pause you set, or `n` to stop at the very next point.
 
-The pause band above the list shows only the actions that work at this point. The terminal and the desktop app show the same list. In the desktop app each action is a button with its key on it.
+While the run is paused and the message box is **empty**, the action keys work straight from the message box: `c`, `n`, `e` and the others in the table below, and `Enter` continues. When you have typed something, the keys type as usual (the band then says "clear the input to use the keys"). A message you send while paused waits until the run goes on, like any message you send during a run.
+
+The pause band above the message box shows only the actions that work at this point. The terminal and the desktop app show the same list. In the desktop app each action is a button with its key on it.
 
 | Key | Action | Where |
 |---|---|---|
@@ -145,14 +161,15 @@ The pause band above the list shows only the actions that work at this point. Th
 
 In the terminal, longer text (arguments, a reply, a result) opens in an editor inside Amness: `Enter` adds a line, `Ctrl+S` saves, `Esc` cancels. A note or a reason opens in a one-line box. In the desktop app, an editor window opens: `⌘+Enter` (`Ctrl+Enter`) saves. Your changes show in the band ("your changes: arguments edited") and in the **Waiting** row's details before you continue.
 
-<p align="center"><img src="images/advanced-terminal.png" alt="The Advanced view in the full-screen terminal: the boxes with the dot on Tools, the run paused before sh with the arguments edited to npm test, the actions, the frames and the Waiting row" width="900"></p>
+<p align="center"><img src="images/advanced-terminal.png" alt="The full-screen terminal with Advanced open beside the chat: the boxes with the dot on Tools above the chat, the run paused before sh with the arguments edited to npm test, the actions above the message box, and the inspector on the right with the Waiting row" width="900"></p>
 
 **Example.** The agent is about to run `npm test -- --watch`, which never ends. Put a pause on **Tools**. When the run stops before the `sh` call, press `e`, change the arguments to `{"cmd": "npm test"}` and press `Ctrl+S`. Press `c`. The command runs without `--watch`, and the frame list shows "You changed: edited the arguments".
 
 **Limits and common problems.**
 
 - Safety stays on. Changed arguments go through the same permission rules, hooks and approvals as the model's own. A change that does not match the tool's schema is refused with the reason.
-- While the run waits, `Esc` and the `✕` button do not close the view, and you cannot open another session or a replay in it. Continue (`c`) or stop the run (`Ctrl+C`, or **Stop run**) first.
+- While the run waits, `/advanced`, `q` and the `✕` button do not close the view, and you cannot open another session or a replay in it. Continue (`c`) or stop the run (`Ctrl+C`, or **Stop run**) first.
+- While the run waits, `Esc` in the message box does not stop the run, as it does during a normal run. This way a stray `Esc` cannot end a run you paused on purpose. Use `Ctrl+C` to stop it.
 - You can still move back through the frames while the run waits. Press `End`, or `→` after the newest frame, to come back to the **Waiting** row.
 - A guard you switch off stays off for the rest of the session's agent, until the agent is rebuilt (for example by `/model` or a settings change).
 - Subagents pause too. The view says which one ("subagent explore: before read_file runs"). Several subagents run at the same time, so their pauses wait in line: you answer one, then the next appears.

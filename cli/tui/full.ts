@@ -17,7 +17,7 @@ import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { drawModal, type ModalHit } from "./modal.ts";
 import { ChoiceOverlay, InputOverlay, PickerOverlay, TextOverlay } from "./overlays.ts";
-import { drawAdvanced, type AdvHit } from "./advancedview.ts";
+import { advData, drawAdvanced, drawBand, drawInspector, drawStrip, stripRows, type AdvHit } from "./advancedview.ts";
 import { estimateCost, fmtDuration, fmtTokens } from "./pricing.ts";
 import { BOLD, F, ITAL, chip, fit, split } from "./rich.ts";
 import { renderSidebar } from "./sidebar.ts";
@@ -89,26 +89,41 @@ export class FullView {
     if (this.canvas.w !== W || this.canvas.h !== H) { this.canvas = new Canvas(W, H, t.bg); this.forceFull = true; }
     const c = this.canvas; c.defaultBg = t.bg; c.level = colorLevel; c.clear(t.bg); c.cursor = null; this.regions = [];
     const now = Date.now(); this.toasts = this.toasts.filter((x) => x.until > now);
-    if (app.advanced) {                                                              // the Advanced view owns the screen: its own status line shows the latest toast; dialogs go on top
-      this.advHits = drawAdvanced(c, t, app.advanced, app.pauses, [...this.toasts].reverse().find((x) => !x.text.startsWith("tip:")));
+    const adv = app.advanced;
+    if (adv?.zoom) {                                                                 // zoomed, Advanced owns the screen: its own status line shows the latest toast; dialogs go on top
+      this.advHits = drawAdvanced(c, t, adv, app.pauses, [...this.toasts].reverse().find((x) => !x.text.startsWith("tip:")));
       for (const h of this.advHits) this.regions.push({ x: h.x, y: h.y, w: h.w, h: h.h, kind: "advanced", click: () => { h.act(); app.render(); } });
       const m = app.overlay ? drawModal(c, t, app.overlay, app.frame) : undefined;
       if (m) { for (const h of m.hits) this.regions.push({ x: h.x, y: h.y, w: h.w, h: h.h, kind: "modal", click: () => this.modalClick(h) }); if (m.cursor) c.cursor = m.cursor; }
-      if (app.advanced.animUntil > Date.now() && !this.advAnim) this.advAnim = setTimeout(() => { this.advAnim = undefined; if (this.app.advanced) this.app.render(); }, 33);
+      if (adv.animUntil > Date.now() && !this.advAnim) this.advAnim = setTimeout(() => { this.advAnim = undefined; if (this.app.advanced) this.app.render(); }, 33);
       const seq = c.flush(this.forceFull); this.forceFull = false;
       o.write("\x1b[?2026h\x1b[?25l" + seq + (c.cursor ? `\x1b[${c.cursor.y + 1};${c.cursor.x + 1}H\x1b[?25h` : "") + "\x1b[?2026l");
       return;
     }
 
-    const sbW = this.showSidebar && W >= 104 ? Math.max(30, Math.min(40, Math.floor(W * 0.27))) : 0, mainW = W - sbW;
+    // Advanced beside the chat: the loop strip under the header, the inspector in place of the sidebar (or docked above the input when the
+    // terminal is narrow), the pause band above the input. The chat and its input stay.
+    const d = adv ? advData(adv, app.pauses, H) : undefined, side = !!d && W >= 120;
+    const sbW = d ? (side ? Math.max(44, Math.min(72, Math.floor(W * 0.4))) : 0) : this.showSidebar && W >= 104 ? Math.max(30, Math.min(40, Math.floor(W * 0.27))) : 0, mainW = W - sbW;
     const edRows = this.editorRows(mainW - 8), inputH = edRows + 2, footerY = H - 1, inputY = footerY - inputH;
     const status = app.running || app.queued.length ? 1 + Math.min(2, app.queued.length) : 0, statusY = inputY - status;
-    const trY = 1, trH = Math.max(1, statusY - trY);
+    const stripH = d ? stripRows(d, W) + 1 : 0, bandH = d?.paused ? 2 : 0, bandY = statusY - bandH;
+    const dockH = d && !side ? Math.max(6, Math.floor((H - stripH) * 0.4)) : 0, dockY = bandY - dockH;
+    const trY = 1 + stripH, trH = Math.max(1, dockY - trY);
 
     this.drawHeader(c, t, W);
     this.drawTranscript(c, t, 0, trY, mainW, trH, now);
-    this.sideX = sbW ? mainW : 1e9; this.mainW = mainW; this.toastBase = statusY;
-    if (sbW) this.drawSidebar(c, t, mainW, trY, sbW, H - 1 - trY);
+    this.sideX = sbW ? mainW : 1e9; this.mainW = mainW; this.toastBase = bandY - dockH;
+    if (adv && d) {
+      const hits = drawStrip(c, t, adv, d, 0, 1, W);
+      c.hline(0, stripH, W, "─", { fg: t.border });
+      const focused = adv.keys === "panel";
+      hits.push(...(side ? drawInspector(c, t, adv, d, mainW, trY, sbW, H - 1 - trY, { mode: "side", focused }) : drawInspector(c, t, adv, d, 0, dockY, mainW, dockH, { mode: "dock", focused })));
+      if (bandH) drawBand(c, t, d, 0, bandY, mainW, app.editor.empty && !focused, app.editor.empty || focused ? "" : "clear the input to use the keys");
+      this.advHits = hits;
+      for (const h of hits) this.regions.push({ x: h.x, y: h.y, w: h.w, h: h.h, kind: "advanced", click: () => { h.act(); app.render(); } });
+      if (adv.animUntil > Date.now() && !this.advAnim) this.advAnim = setTimeout(() => { this.advAnim = undefined; if (this.app.advanced) this.app.render(); }, 33);
+    } else if (sbW) this.drawSidebar(c, t, mainW, trY, sbW, H - 1 - trY);
     if (status) this.drawStatus(c, t, 1, statusY, mainW - 2, now);
     this.drawInput(c, t, 1, inputY, mainW - 2, inputH);
     this.drawSuggestions(c, t, 1, inputY, mainW - 2);
@@ -328,11 +343,11 @@ export class FullView {
     const app = this.app, f = app.frame, glyph = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"][f % 10];
     if (app.running) {
       const fl = [...app.inflight.values()], ph = app.phase?.phase;
-      const verb = app.overlay ? "Waiting for you" : ph === "verify" ? "Verifying" : ph === "compact" ? "Compacting" : fl.length > 1 ? `Running ${fl.length} tools in parallel` : fl.length === 1 ? toolVerb(fl[0].name, fl[0].args)
-        : app.mode === "plan" ? "Planning" : app.thinkBuf.trim() ? "Thinking" : app.streamBuf ? "Writing" : "Working", chars = [...clipWidth(verb, Math.max(8, w - 44)) + "…"];
+      const paused = !!app.pauses.waiting, verb = paused ? "Paused" : app.overlay ? "Waiting for you" : ph === "verify" ? "Verifying" : ph === "compact" ? "Compacting" : fl.length > 1 ? `Running ${fl.length} tools in parallel` : fl.length === 1 ? toolVerb(fl[0].name, fl[0].args)
+        : app.mode === "plan" ? "Planning" : app.thinkBuf.trim() ? "Thinking" : app.streamBuf ? "Writing" : "Working", chars = [...clipWidth(verb, Math.max(8, w - 44)) + (paused ? "" : "…")];
       const shim = chars.map((ch, i) => F(mix(t.accent, 0xffffff, Math.max(0, 1 - Math.abs(i - ((f * 0.9) % (chars.length + 8) - 4)) / 3)), ch)).join("");
       const spark = app.runSeries.length > 1 ? " " + F(t.accent2, app.runSeries.slice(-10).map((v) => BARS[Math.min(7, Math.round((v / Math.max(1, ...app.runSeries)) * 7))]).join("")) : "";
-      c.ansi(x + 1, y, F(mix(t.accent, t.accent2, (f % 20) / 20), glyph) + " " + BOLD(shim) + F(t.dim, ` ${fmtDuration(now - app.runStart)} · ↓ ${fmtTokens(app.runTokens)}`) + (app.phase ? (() => { const n = app.phase.step + 1, cap = capNote(n, app.phase.max); return F(cap.level === "warn" ? t.warn : t.faint, ` · step ${n}${cap.level === "none" ? "" : cap.level === "dim" ? ` of ${app.phase.max}` : ` of ${app.phase.max}, near the limit`}`); })() : "") + spark + F(t.faint, "   esc to interrupt"), {}, w - 2);
+      c.ansi(x + 1, y, F(mix(t.accent, t.accent2, (f % 20) / 20), glyph) + " " + BOLD(shim) + F(t.dim, ` ${fmtDuration(now - app.runStart)} · ↓ ${fmtTokens(app.runTokens)}`) + (app.phase ? (() => { const n = app.phase.step + 1, cap = capNote(n, app.phase.max); return F(cap.level === "warn" ? t.warn : t.faint, ` · step ${n}${cap.level === "none" ? "" : cap.level === "dim" ? ` of ${app.phase.max}` : ` of ${app.phase.max}, near the limit`}`); })() : "") + spark + F(t.faint, paused ? "   enter continues · ctrl+c stops" : "   esc to interrupt"), {}, w - 2);
       if (app.thinkBuf.trim() && app.queued.length === 0) { /* reasoning summary lives in the transcript's thinking block */ }
     }
     app.queued.slice(0, 2).forEach((q, i) => c.ansi(x + 1, y + (app.running ? 1 : 0) + i, F(t.warn, "▸ queued ") + F(t.dim, clipWidth(q.text.replace(/\s+/g, " "), w - 14)), {}, w - 2));
@@ -345,7 +360,8 @@ export class FullView {
     const label = ` ${MODE_LABEL[mode] ?? mode} `;
     c.text(x + 2, y, label, { fg: t.onAccent, bg: col, attr: A.bold });
     this.regions.push({ x: x + 2, y, w: label.length, h: 1, kind: "mode", click: () => { app.cycleMode(); app.render(); } });
-    const hint = app.running ? " enter queues · esc interrupts " : app.vimNormal ? " NORMAL · i insert · enter send " : app.cfg.vim ? " INSERT · esc normal " : " ⇧⇥ mode  ⌥↵ newline ";
+    const paused = !!app.pauses.waiting && !!app.advanced?.live;
+    const hint = paused ? (app.editor.empty ? " enter continues · ctrl+x inspector " : " enter queues your message ") : app.running ? " enter queues · esc interrupts " : app.vimNormal ? " NORMAL · i insert · enter send " : app.cfg.vim ? " INSERT · esc normal " : " ⇧⇥ mode  ⌥↵ newline ";
     c.text(x + w - cellWidth(hint) - 2, y, hint, { fg: t.faint, bg: t.surface });
     const ed = app.editor, innerW = w - 6, r = ed.render(innerW, "", ""), rows = Math.min(8, r.lines.length);
     const first = Math.max(0, Math.min(r.cursor.row - rows + 1, r.lines.length - rows)), shown = r.lines.slice(first, first + rows);
@@ -353,10 +369,10 @@ export class FullView {
     shown.forEach((ln, i) => {
       const yy = y + 1 + i, prompt = i === 0 && first === 0 ? (app.vimNormal ? F(t.accent2, BOLD("N")) : F(col, BOLD("❯"))) : " ";
       c.ansi(x + 2, yy, prompt, { bg: t.surface });
-      if (empty && i === 0) c.ansi(x + 4, yy, F(t.faint, ITAL(app.running ? "Type to steer the agent…" : "Ask anything…   @ files  ·  / commands  ·  !cmd run a command  ·  # remember")), { bg: t.surface }, innerW);
+      if (empty && i === 0) c.ansi(x + 4, yy, F(t.faint, ITAL(paused ? "c n e … act on the pause · or type a message for later" : app.running ? "Type to steer the agent…" : "Ask anything…   @ files  ·  / commands  ·  !cmd run a command  ·  # remember")), { bg: t.surface }, innerW);
       else c.ansi(x + 4, yy, ln.replace(/(@[^\s]+)/g, (m) => F(t.accent2, m)).replace(/\[Pasted text #\d+ \+\d+ lines?\]/g, (m) => F(t.warn, m)), { bg: t.surface, fg: t.text }, innerW);
     });
-    if (!app.overlay) c.cursor = { x: x + 4 + r.cursor.col, y: y + 1 + (r.cursor.row - first) };
+    if (!app.overlay && app.advanced?.keys !== "panel") c.cursor = { x: x + 4 + r.cursor.col, y: y + 1 + (r.cursor.row - first) };
     this.regions.push({ x: x + 1, y: y + 1, w: w - 2, h: rows, kind: "input", click: () => { /* focus is implicit */ } });
   }
   private drawSuggestions(c: Canvas, t: Theme, x: number, inputY: number, mainW: number) {
@@ -375,7 +391,10 @@ export class FullView {
     });
   }
   private drawFooter(c: Canvas, t: Theme, W: number, y: number, now: number) {
-    const app = this.app, hints: [string, string][] = app.overlay ? [] : app.running ? [["esc", "interrupt"], ["enter", "queue message"], ["ctrl+o", "expand all"]]
+    const app = this.app, adv = app.advanced, hints: [string, string][] = app.overlay ? [] : adv?.keys === "panel" ? [["←→", "frame"], ["tab", "box"], ["b", "pause"], ["z", "zoom"], ["esc", "chat"], ["q", "close"]]
+      : adv && app.pauses.waiting && adv.live && app.editor.empty ? [["enter", "continue"], ["n", "step"], ["e", "edit"], ["ctrl+x", "inspector"], ["ctrl+c", "stop"]]
+      : adv && app.editor.empty ? [["ctrl+x", "inspector"], ["/advanced", "close"], ...(app.running ? [["esc", "interrupt"]] as [string, string][] : [["enter", "send"]] as [string, string][])]
+      : app.running ? [["esc", "interrupt"], ["enter", "queue message"], ["ctrl+o", "expand all"]]
       : app.editor.empty ? [["enter", "send"], ["ctrl+p", "commands"], ["ctrl+o", "expand tools"], ["ctrl+b", "sidebar"], ["pgup/dn", "scroll"], ["?", "help"]] : [["enter", "send"], ["⌥enter", "newline"], ["tab", "complete"], ["esc esc", "clear"]];
     const left = hints.map(([k, l]) => F(t.dim, k) + " " + F(t.faint, l)).join(F(t.border, "  ·  "));
     const p = app.ctxPct, cost = app.cost, right = [p !== null ? F(p > 85 ? t.err : p > 60 ? t.warn : t.dim, `ctx ${p}%`) : "", cost ? F(t.dim, cost) : "", this.mouseOn ? "" : F(t.warn, "mouse off")].filter(Boolean).join(F(t.border, "  ·  "));
@@ -423,7 +442,7 @@ export class FullView {
       if (o instanceof PickerOverlay) { o.key({ name: e.action === "wheelup" ? "up" : "down" }); app.render(); return; }
       if (o instanceof TextOverlay) { o.scroll += e.action === "wheelup" ? -3 : 3; app.render(); return; }
       if (o) return;
-      if (app.advanced) { const d = e.action === "wheelup" ? -1 : 1, h = [...this.advHits].reverse().find((r) => r.wheel && e.x >= r.x && e.x < r.x + r.w && e.y >= r.y && e.y < r.y + r.h); h?.wheel?.(d); app.render(); return; }
+      if (app.advanced) { const d = e.action === "wheelup" ? -1 : 1, h = [...this.advHits].reverse().find((r) => r.wheel && e.x >= r.x && e.x < r.x + r.w && e.y >= r.y && e.y < r.y + r.h); if (h || app.advanced.zoom) { h?.wheel?.(d); app.render(); return; } }
       this.scrollBy(e.action === "wheelup" ? step : -step); return;
     }
     if (e.button !== "left") return;
@@ -431,7 +450,7 @@ export class FullView {
     if (e.action === "press") {
       const inTr0 = !app.overlay && e.x >= this.viewX && e.x < this.viewX + this.viewW - 1 && e.y >= this.viewTop && e.y < this.viewTop + this.viewH;
       this.down = { x: e.x, y: e.y, moved: false, mode: inTr0 ? "lines" : "block" }; this.sel = undefined;
-      if (!app.advanced && this.input(e)) return;
+      if (!app.advanced?.zoom && this.input(e)) return;
     } else if (e.action === "drag" && this.down) {
       if (Math.abs(e.x - this.down.x) + Math.abs(e.y - this.down.y) > 0) {
         this.down.moved = true;
