@@ -1,205 +1,189 @@
 # Getting started
 
-This tutorial takes you from zero to a first useful session: you ask a question, change a file, undo the change, and make the agent prove its work.
+This walkthrough takes you from installation through a full first session: asking a question about your codebase, reviewing and undoing a file edit, enforcing a test gate, and saving a memory note.
 
-In this page you will learn:
-
-- how to install Amness and set an API key or a local model
-- how to ask a question and ask for a change
-- how to read, approve and undo a diff
-- how to make the agent prove its work and save a memory note
-
-You need Node.js 22.18 or newer, git, and a terminal. A *diff* is a view of the lines that a change adds and removes.
+**Prerequisites:** Node.js 22.18+, `git`, and a terminal.
 
 ## 1. Install Amness
 
-Amness is a package on npm. You install it with one command.
+Install globally from npm to get both `amness` (terminal) and `amness-desktop` (desktop window):
 
-1. Install it. The `-g` flag makes the `amness` command available in every folder.
+```bash
+npm install -g amness
+```
 
-   ```bash
-   npm install -g amness
-   ```
+Npm also installs `@anthropic-ai/sdk` as an optional dependency for Claude support. If that optional install fails in your environment and you later see `"Claude support needs the SDK"`, install it explicitly with `npm install -g @anthropic-ai/sdk`.
 
-   This also installs the Anthropic SDK, which the Claude models use. It is an optional dependency, so Amness still installs if the SDK cannot. If you see "Claude support needs the SDK", run `npm install -g @anthropic-ai/sdk`.
+Check that everything is wired up:
 
-   You can also run Amness once without installing it: `npx amness`.
+```bash
+amness --version
+```
 
-2. Check that the command works.
+You can also run Amness without installing it globally via `npx amness`, or update later with `npm install -g amness@latest`.
 
-   ```bash
-   amness --version
-   ```
-
-   You see a version number, for example `0.1.0`.
-
-To update later, run `npm install -g amness@latest`.
-
-**Run the latest `main` from source.** Use this if you want a change that is not released yet, or if you want to work on Amness itself:
+**Running from source:** If you want unreleased changes on `main` or plan to contribute:
 
 ```bash
 git clone https://github.com/amirsdream/Amness.git && cd Amness && npm install
 npm link
 ```
 
-`npm link` makes the `amness` command point at your clone, so `git pull` updates it.
+`npm link` points the global `amness` binary at your clone, so `git pull` keeps it up to date.
 
-Amness is developed on macOS and Linux. The tests also run on Windows, but Windows has **no OS sandbox** for shell commands.
+> **Platform note:** Amness is built and tested primarily on macOS and Linux. The test suite runs on Windows too, though Windows does not have an OS sandbox for shell commands yet.
 
-## 2. Set an API key or choose a local model
+## 2. Configure a provider or local model
 
-A *provider* is the service that runs the model. Choose one way.
+Pick whichever setup fits you:
 
-**Option A: a cloud provider.** Set the key in your terminal. Use the key for the provider that you want.
+- **Interactive setup (easiest):** Do nothing yet—just run `amness`. On first launch, it asks you to pick a provider and paste your API key (hidden as you type). Keys go into your OS keychain (macOS Keychain, Linux keyring, or Windows DPAPI). See [Safety and privacy](safety.md) for headless Linux fallback details.
+- **Environment variable:** Export the key in your shell before starting:
+  ```bash
+  export ANTHROPIC_API_KEY=sk-ant-...
+  # or for OpenAI (the default provider):
+  export OPENAI_API_KEY=sk-...
+  ```
+  If you only set an Anthropic key, run `/provider` inside the chat and switch to Claude.
+- **Local model (no API key):** Pull any tool-capable model in Ollama:
+  ```bash
+  ollama pull qwen2.5-coder:7b
+  ```
+  Then launch `amness`, run `/provider`, and select **Ollama (local)**. Small local models vary a lot at tool calling—see [Providers and models](providers.md) and `amness doctor` to test what your model handles reliably.
 
-```bash
-export ANTHROPIC_API_KEY=sk-ant-...
-```
+## 3. Launch in a git repository
 
-For OpenAI, use `OPENAI_API_KEY=sk-...` instead. OpenAI is the default provider. If you set only an Anthropic key, run `/provider` in the chat and choose Claude.
-
-**Option B: a local model.** Install Ollama, then download a model that supports tool calling.
-
-```bash
-ollama pull qwen2.5-coder:7b
-```
-
-Start Amness, run `/provider`, and choose "Ollama (local)". You need no key. Small local models can be weak at tool calling. See [Providers and models](providers.md).
-
-You can also do nothing now. On the first start, Amness asks you to pick a provider and paste a key. It saves the key in your system's secure store (the macOS Keychain, the Linux keyring, or Windows DPAPI) and tells you which one. See [Safety](safety.md) for the details and for servers that have no keyring.
-
-## 3. Start in a project
-
-Go to a project that is under git, then start the chat.
+Change into a project directory and start the chat:
 
 ```bash
 cd ~/your-project
 amness
 ```
 
-You see the full-screen chat: a header, a transcript, a sidebar and an input box.
+You'll land in the full-screen interface: header bar, conversation transcript, right-hand status sidebar, and input box.
 
 ![The full-screen chat](images/chat.png)
 
-The default mode is `default`. In this mode Amness asks before it edits a file or runs a risky command.
+Amness starts in `default` permission mode, meaning it asks for your approval before editing files or running non-trivial shell commands.
 
-## 4. Ask a question
+## 4. Ask a question about your code
 
-Type a question and press `Enter`. Use `@` to attach a file.
+Use `@` to autocomplete and attach files directly to your prompt:
 
 ```text
 ❯ what does @package.json say about how to run the tests?
 ```
 
-The agent reads files and answers. Reads and searches collapse into one row, for example "Explored · 2 files read". Click the row to see the details. Nothing changes in your project, because a question only reads files.
+The agent reads the relevant files and answers. Consecutive reads and searches collapse into a single summary line (like `Explored · 2 files read`) that you can click to expand. Nothing on disk changes.
 
-## 5. Ask for a change
+## 5. Ask for a small change
 
-Now ask for a small change.
+Now ask the agent to edit something:
 
 ```text
 ❯ add a short "Contributing" section to the README
 ```
 
-The agent works. The status line shows what it does, and the sidebar shows its progress.
+Watch the status line and sidebar as it inspects the repo and prepares the edit.
 
-## 6. Read and approve the diff
+## 6. Review and approve the diff
 
-Before Amness edits a file, it stops and shows a window with the exact diff. Green lines are added. Red lines are removed.
+Before writing anything, Amness pauses with a diff preview—green for additions, red for removals:
 
 ![An edit waiting for approval, with the diff](images/approval.png)
 
-1. Read the diff.
-2. Choose "Yes" to apply this one edit. Choose "No, and tell Amness what to do instead" (or press `Esc`) to refuse and give a different instruction.
-3. Choose "Yes, and accept all edits this session" only if you trust the task. Edits then apply without asking.
+From the prompt, you can:
+- Choose **Yes** to apply just this edit.
+- Choose **No, and tell Amness what to do instead** (or press `Esc`) to reject it and steer the agent another way.
+- Choose **Yes, and accept all edits this session** if you're comfortable letting the rest of the task edit without pausing.
 
-For shell commands, Amness shows the command and asks "Run this command?". Read-only commands such as `ls` and `git status` never ask.
+Shell commands work the same way: safe read-only commands (`ls`, `git status`, `grep`, etc.) run automatically, while commands that might mutate state ask first.
 
-## 7. Undo the change
+## 7. Undo a turn
 
-If you do not like the result, undo the whole turn. This reverts the files and the conversation.
+Changed your mind? `/undo` rolls back the entire turn—both the conversation history and the modified files:
 
 ```text
 ❯ /undo
 ```
 
-You see a line such as `rewound the conversation to before turn 2 · restored 1 file(s)`. Use `/diff` to review all changes of the session before you decide. Use `/rewind` to go back to an earlier turn.
+You'll see a confirmation like `rewound the conversation to before turn 2 · restored 1 file(s)`. You can also run `/diff` to inspect all session changes first, or `/rewind` to jump back to any earlier turn.
 
-Amness also tries to undo changes made by shell commands. Some commands cannot be undone. In that case Amness lists them.
+Amness snapshots the working tree before running mutating shell commands, so `/undo` reverts shell side effects too. If a command did something irreversible (like pushing to a remote or touching files outside the repo), Amness tells you.
 
-## 8. Make the agent prove its work
+## 8. Require proof before finishing
 
-By default, an agent can say "done" when the work is not done. A *verify command* is a command that must pass before the agent may finish. If it fails, Amness rejects the finish and the agent must try again.
+Without an external check, any model can claim "all fixed" when tests are still red. Set a `verify` command so Amness blocks `finish` until that command exits `0`.
 
-1. Choose a command that tests your project. Amness picks one for you when it finds `npm test`, `cargo test`, `go test ./...` or `pytest -q`. Type `/status` and look at the `verify` line.
-2. Set or change it in the chat.
+Amness auto-detects common test commands (`npm test`, `cargo test`, `go test ./...`, `pytest -q`)—check `/status` to see if one is already set, or set it manually:
 
-   ```text
-   ❯ /verify npm test
-   ```
+```text
+❯ /verify npm test
+```
 
-   You see `verify gate → npm test`.
-3. Ask for a change that touches the code.
+You'll see `verify gate → npm test`. Now ask for a real fix:
 
-   ```text
-   ❯ the date parser fails on leap days, fix it
-   ```
+```text
+❯ the date parser fails on leap days, fix it
+```
 
-4. Watch the end of the turn. If the command fails, you see a note such as "finish rejected by verification" and the agent continues. If it passes, the agent finishes.
+When the model calls `finish`, Amness runs `npm test`. If it fails, you'll see `"finish rejected by verification"`, the failure output goes straight back to the model, and the loop continues until the tests actually pass.
 
-For a run without a chat, the flag is `--verify`:
+For scripts and CI, pass `--verify` to `amness run`:
 
 ```bash
 amness run --verify "npm test" "fix the failing test"
 ```
 
-The `--verify` flag belongs to `amness run`. In the chat, use `/verify`. See [Headless and CI](headless.md).
+If you want faster feedback *between* steps, `/check <cmd>` (for example `/check npm run typecheck`) runs after every edit and only speaks up when something breaks. See [Headless and CI](headless.md).
 
-You can also set `/check <cmd>`, a fast command (for example a type check) that runs after every edit.
+## 9. Save a project memory
 
-## 9. Save a memory note
-
-A *memory note* is a short text file that the agent can read in later sessions. Start a line with `#` to save one.
+Prefix any line with `#` to store a durable note for future sessions:
 
 ```text
 ❯ # run tests with npm test, never with npx jest
 ```
 
-You see "remembered" and the note name. Type `/memory` to list your notes. Notes live in `.amness/memory` in your project.
+Notes are saved as plain Markdown files under `.amness/memory/` in your project. Run `/memory` to browse, search, or prune them.
 
-## 10. Go further
+## 10. Inspect what happened under the hood
 
-Two more screens help you understand what the agent does. Subagents are helpers that the agent starts for large searches. You see one card while it runs and a summary when it ends.
+When a task gets bigger, a few built-in views help you see what the agent is doing:
 
-![A subagent card while it runs](images/subagent-running.png)
+- **Subagents:** Broad searches can be delegated to read-only explorer subagents. You'll see a live card while they run, collapsing into a report and token total once done.
 
-![The same card when it has finished, with its report and its cost](images/subagent-done.png)
+  ![A subagent card while it runs](images/subagent-running.png)
 
-Type `/loop` to see every model turn, its tools and timings.
+  ![The same card when it has finished, with its report and its cost](images/subagent-done.png)
 
-![The /loop view](images/loop.png)
+- **Turn breakdown (`/loop`):** Shows every model turn, tool calls, timings, and any guards that fired.
 
-Type `/tokens` to see how full the context is and what the session costs. Costs are estimates.
+  ![The /loop view](images/loop.png)
 
-When you finish, type `/exit` or press `Ctrl+C` twice. Your conversation is saved. Next time, run `amness -c` to continue it.
+- **Full debugger (`/advanced`):** Opens the live 8-stage pipeline inspector with raw requests, diffs, and debugger breakpoints. See [Advanced mode](advanced.md).
+- **Context & spend (`/tokens`):** Breaks down context window usage and estimated session cost.
 
-## If something goes wrong
+Type `/exit` (or press `Ctrl+C` twice) when you're done. Your chat is saved automatically—run `amness -c` next time to pick up right where you left off.
 
-| What you see | What it means | What to do |
+## Troubleshooting
+
+| Symptom | Cause | Fix |
 |---|---|---|
-| The first start asks for a provider and key, or a message says "no API key" | Amness has no key for the provider. In `amness run`, the message is `no API key for <provider>. Set ANTHROPIC_API_KEY or OPENAI_API_KEY or run amness settings`. | Set the key (step 2), or run `/provider`. For a local model, choose Ollama. |
-| "check your key with /provider" | The provider rejected the key (401 or 403). | Run `/provider` and enter the key again. |
-| "rate limited by the provider: waiting 12s, then retrying" | The provider has limits on requests and tokens each minute. Amness waits and retries for you. | Wait. If it happens often, set a lower `"maxConcurrent"` in `~/.amness/config.json`. Quota and billing errors are not retried. |
-| "token budget exhausted" or a line starting with `stopped:` and a budget message | The turn used its token cap (300,000 by default). Amness asks the model to wrap up at 50, 75 and 90 percent and writes a final report. | Read the report. Send a message to continue, ask a smaller question, or raise the cap with `/budget 500k`. |
-| "denied: ..." | A permission rule or the safety floor refused the command. In `amness run`, risky commands are denied unless you pass `--yes`. | Read the reason. Use `/policy` to see why. Allow the command with `/permissions allow sh(npm test*)`, or in `amness run` pass `--yes` in a safe place. |
-| "finish rejected by verification" | Your verify command failed. | This is the gate working. Let the agent fix the problem, or check that the command is right with `/verify`. |
-| "interrupted. Your progress is kept" | You pressed `Esc` or `Ctrl+C`. | Send a message to continue. |
+| Prompted for a key on startup, or `no API key` error | No API key configured for the selected provider | Export `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, run `/provider` / `/connect`, or switch to Ollama for local models. |
+| `check your key with /provider` | Provider returned HTTP 401 or 403 | Run `/provider` or `/connect` and re-enter a valid key. |
+| `rate limited by the provider: waiting 12s, then retrying` | Hit provider RPM/TPM limits | Amness backs off and retries automatically. If it happens often, lower `"maxConcurrent"` in `~/.amness/config.json`. Quota/billing errors are not retried. |
+| `token budget exhausted` | Hit the per-turn token cap (300k default) | Read the final summary Amness generated, send a follow-up to continue, narrow the question, or raise the cap with `/budget 500k`. |
+| `denied: ...` | Blocked by a permission rule, safety floor, or missing `--yes` in headless mode | Run `/policy` to inspect why. Add a rule like `/permissions allow sh(npm test*)`, or pass `--yes` to `amness run` in a trusted environment. |
+| `finish rejected by verification` | Your `verify` command exited non-zero | Working as intended—let the agent fix the failure, or double-check the command with `/verify`. |
+| `interrupted. Your progress is kept` | You pressed `Esc` or `Ctrl+C` | Send a new message to resume from the saved checkpoint. |
 
 ## Next steps
 
-- [Using the chat](usage.md): all keys, modes and slash commands.
-- [Providers and models](providers.md): OpenAI, Claude and local models.
-- [Headless and CI](headless.md): run Amness in scripts.
-- [Safety and privacy](safety.md): what the permission system protects.
-- [Budgets and subagents](budgets.md): why runs stop and how to control cost.
-- [Features in depth](features.md): worktrees, pull requests, hooks, skills and more.
+- [Using the chat](usage.md) — every shortcut, mode, and slash command
+- [Advanced mode](advanced.md) — step through requests, set breakpoints, replay, and fork
+- [Providers and models](providers.md) — OpenAI, Claude, local servers, and per-role models
+- [Headless and CI](headless.md) — non-interactive runs, exit codes, and Docker
+- [Safety and privacy](safety.md) — permission rules, sandboxing, and taint checks
+- [Budgets and subagents](budgets.md) — keeping long runs bounded and predictable
+- [Features in depth](features.md) — worktrees, PR helpers, hooks, skills, and more

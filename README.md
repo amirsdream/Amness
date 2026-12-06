@@ -1,6 +1,6 @@
 # Amness
 
-**An advanced, hackable harness for coding agents.** Any model, your own keys, and every part of the loop (guardrails, budgets, tools, prompts, evals) is something you can see, change and measure.
+**An open, hackable harness for coding agents.** Bring your own models and API keys—and inspect, modify, or benchmark every piece of the loop: guardrails, budgets, tools, prompts, and evals.
 
 [![CI](https://github.com/amirsdream/Amness/actions/workflows/ci.yml/badge.svg)](https://github.com/amirsdream/Amness/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -9,175 +9,162 @@
 
 <p align="center"><img src="docs/images/chat.png" alt="Amness full-screen interface: cards, diff, sidebar, input panel" width="900"></p>
 
-> **Who is this for?** Power users who outgrow closed tools: people who want to choose the model, read the loop, write their own guardrails, and *test* whether a change to the harness actually helps. If you want something that works with zero setup, Claude Code and Codex are excellent and you should use them. Amness is for when you want to open the hood. Newer features here are tested but not yet proven on real tasks; see [Status](#status-what-is-and-is-not-proven).
+> **Who is this for?** Developers who want to pop the hood. If you just want a great zero-config coding agent, Claude Code and Codex are hard to beat—use them. Amness is for when you want to pick models per task, read the loop yourself, write your own guardrails in TypeScript, and *measure* whether a harness change actually moves the needle. Newer features here are tested, though not all are proven on real tasks yet; see [Status](#status-what-is-and-is-not-proven).
 
-**Nothing is hidden.** Type `/advanced` and the whole session opens as a diagram you step through, forward and back: your messages, hooks, context, each exact model request, tools, guards and the finish gate. Put a pause on a box and the run stops there, so you can change the next step before it happens. See [Advanced mode](#advanced-mode-see-and-pause-every-step).
+**Nothing is hidden.** Run `/advanced` to open a live diagram of the entire session—your messages, hooks, context window, raw model requests, tool calls, guards, and the finish gate. Step through any turn forward or back, or drop a breakpoint on a stage to pause the loop and edit the next step before it runs. See [Advanced mode](#advanced-mode-inspect-and-pause-every-step).
 
 ## Quick start
 
-You need **Node 22.18+**, git, and an API key (OpenAI or Anthropic) or a local model server.
+Requires **Node 22.18+**, `git`, and either an API key (OpenAI, Anthropic, OpenRouter) or a local model server (Ollama, vLLM, LM Studio, llama.cpp).
 
 ```bash
-npm install -g amness                 # gives you the `amness` and `amness-desktop` commands
-cd ~/your-project && amness           # first start: pick a provider and paste your key (see below)
+npm install -g amness                 # installs both `amness` and `amness-desktop`
+cd ~/your-project && amness           # first launch walks you through picking a provider and key
 ```
 
-Prefer a window? `amness-desktop` opens the same agent as a [desktop app](docs/desktop.md). Want it running all the time, from your phone or from scripts? `amness serve` gives the same app in any browser and an [HTTP API](docs/api.md). Tools from [MCP servers](docs/mcp.md) work in all of them, and so does Claude Code's `.mcp.json`.
+Prefer a native window? Run `amness-desktop` for the exact same agent in a [desktop app](docs/desktop.md). Want to leave it running on a server and reach it from a browser, your phone, or scripts? `amness serve` exposes the web app and an [HTTP API](docs/api.md). [MCP servers](docs/mcp.md)—including Claude Code's `.mcp.json`—work across all three.
 
-Or try it without installing: `npx amness`. To run the latest `main` from source (or to work on Amness), see [Run from source](#run-from-source).
+You can also try it without installing globally (`npx amness`), or run straight from source ([see below](#run-from-source)).
 
-### Your API key
+### API keys
 
-Give Amness the key once, in whichever way suits you:
+Pass your key once, however fits your setup:
 
-| How | Command or step | Saved? |
+| Method | How | Persisted? |
 |---|---|---|
-| **Paste it on first start** | run `amness`, choose a provider, paste the key (hidden). Add more providers any time with `/connect`, and switch with `/provider`. | Yes, in your system's secure store: the macOS Keychain, the Linux keyring, or Windows DPAPI. The prompt tells you which. |
-| **Environment variable** | `export ANTHROPIC_API_KEY=sk-ant-...` or `export OPENAI_API_KEY=sk-...` (PowerShell: `$env:OPENAI_API_KEY="sk-..."`) | No. Used for that shell only, and never written to disk. It wins over a saved key. |
-| **Secret file** (Docker, Kubernetes) | `ANTHROPIC_API_KEY_FILE=/run/secrets/anthropic` (also `OPENAI_API_KEY_FILE`, `TAVILY_API_KEY_FILE`) | No. Read from the file each run. |
-| **Docker** | `docker run -it --rm -v "$PWD":/work -e ANTHROPIC_API_KEY amness` | No. Inside a container nothing is saved. |
-| **Library or CI** | pass `apiKey` in code, or set the variable as a CI secret | No. |
+| **Interactive prompt** | Run `amness`, pick a provider, and paste your key (masked). Add more providers anytime with `/connect` and switch with `/provider`. | Yes—stored in your OS keychain (macOS Keychain, Linux keyring, or Windows DPAPI). |
+| **Environment variable** | `export ANTHROPIC_API_KEY=sk-ant-...` or `export OPENAI_API_KEY=sk-...` (PowerShell: `$env:OPENAI_API_KEY="sk-..."`) | No. Shell-only, never written to disk; overrides any saved key. |
+| **Secret file** (Docker / K8s) | `ANTHROPIC_API_KEY_FILE=/run/secrets/anthropic` (also `OPENAI_API_KEY_FILE`, `TAVILY_API_KEY_FILE`) | No. Read fresh on each run. |
+| **Docker** | `docker run -it --rm -v "$PWD":/work -e ANTHROPIC_API_KEY amness` | No. Containers never persist keys. |
+| **Library or CI** | Pass `apiKey` in code or expose it as a CI secret. | No. |
 
-Each provider keeps its own saved key, so you can connect several and switch with `/provider`; `/connect` shows which are connected. A local server (Ollama, vLLM, LM Studio) needs no key, but you can add one in `/connect` if it checks a key or token. `OPENAI_API_KEY` is used for every provider except Anthropic (OpenRouter prefers `OPENROUTER_API_KEY`). To remove a saved key, clear "API key" in the settings. A Linux server with no keyring falls back to `~/.amness/config.json` (mode 600, **not encrypted**), so use an environment variable or your platform's secret manager there. Details: [Safety](docs/safety.md).
+Each provider and saved server keeps its own key slot, so you can connect several at once and switch with `/provider` (`/connect` shows what's connected). Local servers need no key unless they enforce auth, in which case you can still attach a token in `/connect`. OpenAI-compatible providers read `OPENAI_API_KEY` (OpenRouter prefers `OPENROUTER_API_KEY`). To remove a saved key, clear it in settings. On headless Linux machines with no keyring, Amness falls back to `~/.amness/config.json` (mode `600`, unencrypted)—use an env var or secret manager there. See [Safety and privacy](docs/safety.md).
 
-More ways to start:
+Other ways to launch:
 
 ```bash
-amness "fix the failing test"                                  # start with a prompt
-amness -c                                                      # continue the last conversation here
-amness run --provider ollama --model qwen2.5-coder:7b "list the TODO comments"   # a local model, no key needed (in the chat, use /provider and /model)
-amness demo                                                    # a scripted tour of the guardrails, no key needed
+amness "fix the failing test"                                  # start straight with a prompt
+amness -c                                                      # resume the last conversation in this directory
+amness run --provider ollama --model qwen2.5-coder:7b "list the TODO comments"   # headless run on a local model
+amness demo                                                    # scripted tour of the guardrails—no API key required
 ```
 
-New to it? Follow the [step-by-step guide](docs/getting-started.md). Inside the chat: `/help` lists everything · `Shift+Tab` changes how much it may do without asking · `Ctrl+P` opens the command palette · `@file` attaches a file or image · `!cmd` runs a shell command · `#note` saves a memory.
+New here? Start with the [getting started guide](docs/getting-started.md). Inside the chat: `/help` lists commands · `Shift+Tab` cycles permission modes · `Ctrl+P` opens the command palette · `@file` attaches a file or image · `!cmd` runs a shell command · `#note` saves a memory.
 
 ## Run from source
 
-Use this for the latest `main` (changes not yet released to npm) or to work on Amness itself.
+Use a local clone if you want unreleased changes from `main` or plan to hack on Amness itself:
 
 ```bash
 git clone https://github.com/amirsdream/Amness.git && cd Amness && npm install
-npm link                              # `amness` now runs your clone; `git pull` updates it
+npm link                              # points `amness` at your checkout; `git pull` updates it
 ```
 
-Update the npm version with `npm install -g amness@latest`. Contributors: see [Development](docs/development.md).
+If you installed from npm, update with `npm install -g amness@latest`. Contributors: see [Development](docs/development.md).
 
-## What it looks like
+## A quick look
 
 <p align="center"><img src="docs/images/approval.png" alt="An edit waiting for your approval, with the diff" width="780"></p>
 
-This is the screen you will see most. The agent wants to change a file, shows you the exact diff, and waits.
+This is the screen you'll see most often: before touching a file, Amness shows you the exact diff and waits for your call.
 
-The same agent as a desktop app (`amness-desktop`): a finished turn folds to one line with the changed files, and the side panel shows the agent loop, context, cost and changes.
+The same agent also ships as a desktop app (`amness-desktop`). Completed turns fold down to a single summary line with clickable changed-file chips, while the side panel tracks the loop, context usage, cost, and diffs.
 
 <p align="center"><img src="docs/images/desktop.png" alt="The Amness desktop app after a fix: the folded turn, the answer and the side panel" width="780"></p>
 
-Tools from [MCP servers](docs/mcp.md): yours, and the project's `.mcp.json` once you trust the project. `/mcp` shows each one's state.
+Tools from [MCP servers](docs/mcp.md)—both your global servers and a repo's `.mcp.json` once you trust it—live alongside built-in tools. `/mcp` shows live connection state.
 
 <p align="center"><img src="docs/images/mcp.png" alt="The /mcp view: two connected servers and one waiting for trust" width="780"></p>
 
-`amness serve` runs it as a service: the same app in a browser, on your phone too, and an [HTTP API](docs/api.md) for scripts, CI and other agents.
+`amness serve` turns Amness into a local or remote service, giving you the same interface in any browser (including mobile) plus an [HTTP API](docs/api.md) for scripts, CI, and other agents.
 
 <p align="center"><img src="docs/images/serve-phone.png" alt="Amness in a phone-sized browser through amness serve" width="300"></p>
 
-More screenshots (subagents, the loop view, themes) are in the [step-by-step guide](docs/getting-started.md).
+More screenshots (subagents, the loop view, themes) are in [Getting started](docs/getting-started.md).
 
-## Advanced mode: see and pause every step
+## Advanced mode: inspect and pause every step
 
-Normal use stays simple. When you want to look inside, `/advanced` (or **Inspect → Advanced**) shows the session as eight boxes in a row: **You → Hooks → Context → Model → Tools → Guards → Finish → Answer**. The box that is running lights up. A dot moves from box to box as the run goes on, and a curved line back to **Model** shows the loop to the next step: from **Tools**, or from **Guards** when a guard stepped in.
+Day-to-day chat stays out of your way. When you want X-ray vision, run `/advanced` (or open **Inspect → Advanced**). The session opens as an eight-stage pipeline: **You → Hooks → Context → Model → Tools → Guards → Finish → Answer**. The active stage lights up as the run progresses, a live marker travels between stages, and a loop arc back to **Model** shows each new turn—returning from **Tools** on a normal step, or from **Guards** whenever a guardrail intervenes.
 
-Advanced opens beside the chat, not over it. The boxes sit above the chat, the frames and their details take the place of the side panel, and a paused run shows its actions just above the message box. You can keep chatting while you look. `Ctrl+X` moves the keys between the message box and the frames, and `z` zooms the view to the whole screen.
+Advanced mode opens alongside the chat instead of replacing it. The pipeline strip sits above the transcript, the frame list and detail inspector replace the side panel, and a paused run surfaces its action bar right above the input box—so you can keep chatting while you inspect. Press `Ctrl+X` to toggle keyboard focus between the input box and the inspector, or `z` to zoom Advanced mode to full screen.
 
 <p align="center"><img src="docs/images/advanced-terminal.png" alt="The full-screen terminal with Advanced open beside the chat: the boxes with the dot on Tools above the chat, the run paused before sh with the arguments edited to npm test, the actions above the message box, and the frames with the Waiting row on the right" width="900"></p>
 
-Here a pause on **Tools** stopped the run before `sh` ran `npm test -- --watch`. The arguments were changed to `npm test`, and `c` lets the run go on. (A scripted run, made for the picture.)
+In this scripted example, a breakpoint on **Tools** paused the run right before `sh` could invoke `npm test -- --watch`. The arguments were edited inline to `npm test`, and pressing `c` resumes execution.
 
-- **Step through everything.** `←` `→` one frame, `[` `]` one loop step, `PgUp` `PgDn` one chat, `Space` to play. Click a box to jump to the next time it ran. The timeline marks warnings and errors.
-- **Full details.** Each exact request (system prompt, messages, tools), the thinking, the reply and its tokens, tool arguments and results, diffs, what each hook got and returned, and why a guard or the finish gate stepped in.
-- **Pause and change.** Put a pause on Model, Tools or Finish (`b`, or the `⏸` button in the desktop app). It stops before each call, like a debugger: `c` continues, `n` steps to the very next point. The **Waiting** row shows what is about to happen. While the run waits you can add a note to the model, limit its tools, change the step limit, switch a guard off, edit the reply or its tool calls, edit a call's arguments, skip or deny it, edit a result, or reject or accept a finish. Subagents pause too, one at a time. Your changes still go through the permission checks.
-- **Replay and fork.** `r` replays a chat through the harness as it is set now, with no model calls, and shows what it would do differently. `F` starts a new chat from exactly what the model saw at that step.
-- **Older sessions.** `/advanced list` opens any saved session of the project.
+- **Time-travel inspection.** Step frame by frame (`←` `→`), turn by turn (`[` `]`), or chat by chat (`PgUp` `PgDn`), or hit `Space` to play through the trace. Click any stage to jump to the next time it ran. Warnings and errors are color-coded on the timeline.
+- **Full payloads, not summaries.** Inspect every exact model request (system prompt, messages, tools), reasoning/thinking text, token counts, tool arguments and outputs, diffs, hook inputs/outputs, and why a guard or finish gate stepped in.
+- **Debugger-style breakpoints.** Press `b` (or click `⏸` on desktop) to pause before **Model**, **Tools**, or **Finish**. Use `c` to continue and `n` to single-step to the very next point (including after replies and tool results). While paused, you can inject a note to the model, restrict its tools, change `maxSteps`, toggle a guard on or off, edit replies or tool calls, tweak arguments, skip or deny a call, edit a tool result, or manually accept/reject a finish. Subagents pause too, queued one at a time. Edited arguments still pass through your normal permission checks.
+- **Offline replay and forking.** Press `r` to replay a recorded chat against your current harness settings—no model calls, zero cost—and diff what behaves differently. Press `F` to fork a fresh chat from the exact context the model saw at that step.
+- **Past sessions.** `/advanced list` opens any saved trace from the current project.
 
-The desktop app has the same view and the same actions, as buttons with their keys:
+The desktop app mirrors the same layout and shortcuts as clickable buttons:
 
 <p align="center"><img src="docs/images/advanced.png" alt="The desktop app with Advanced open beside the chat: the boxes and the loop above the chat, the run paused before edit_file with its actions above the message box, and the Waiting row and the arguments it is about to use on the right" width="900"></p>
 
-Full recording (each request, the thinking, diffs, hook runs) is on while the view is open or a pause is set, or always with `/set fullTrace on`. On 84 recorded sessions it made traces 1.6 times larger. Traces are kept under 200 MB per project (`/set traceLimitMb <n>`). Details: [Advanced](docs/advanced.md).
+Full trace recording (requests, thinking, diffs, hook runs) turns on automatically whenever Advanced mode is open or a breakpoint is set, or permanently via `/set fullTrace on`. Across 84 real sessions, full recording grew trace size by 1.6×. Project traces auto-prune to stay under 200 MB (`/set traceLimitMb <n>`). See [Advanced mode](docs/advanced.md) for the full guide.
 
 ## Examples
 
-Each example says what you type, what happens, and why it is useful.
-
-### 1. Your first change, in the chat
+### 1. Make your first edit, safely
 
 ```bash
 cd ~/your-project
 amness
 ```
 
-Then type a request in plain words:
-
 ```
 ❯ The login form accepts an empty password. Fix it and add a test.
 ```
 
-**What happens.** The agent reads the relevant files, then proposes a change. For each edit it shows you the diff and asks: apply it? Press Enter to accept. When it is done, it tells you what it changed and what it ran to check.
+The agent reads the relevant files, proposes edits, and pauses with a diff for each change—press `Enter` to apply. Once done, it reports what it touched and what it ran to check.
 
-**Why it is useful.** Nothing changes without your approval (in the default mode). If you do not like the result, type `/undo`. It puts back the files and the conversation as they were before that request, including files that shell commands changed.
+If you don't like where a turn went, run `/undo`. It reverts both the conversation and the working tree, including changes made by shell commands. Press `Shift+Tab` anytime to cycle permission modes (ask before changes, auto-accept edits, or read-only plan mode). `/mode yolo` skips routine prompts, though a built-in safety floor still blocks disasters like `rm -rf /` or force-pushing `main`.
 
-**Tip.** `Shift+Tab` changes how much the agent may do without asking: ask for everything, auto-accept edits, or plan only (read-only). `/mode yolo` skips most questions, but a safety floor still blocks things like `rm -rf /`.
+### 2. Gate completion on a real command
 
-### 2. Make the agent prove its work
-
-Without a check, an agent can say "fixed!" and be wrong. Give it a command that decides:
+Models love declaring victory without proof. Hand Amness a command that decides:
 
 ```bash
 amness run --verify "npm test" "the date parser fails on leap days, fix it"
 ```
 
-- `--verify "npm test"` is the **proof command**. The agent may not finish until this command succeeds. Use your own test command here (`pytest -q`, `go test ./...`, `cargo test`, ...).
-- The last text is the **task**.
+Replace `"npm test"` with whatever proves your project works (`pytest -q`, `go test ./...`, `cargo test`, etc.). Whenever the agent tries to call `finish`, Amness runs that command. If it fails, the finish is rejected and the output goes straight back to the model. Amness also cross-checks the agent's summary against its claims ledger—if the summary says "all tests pass" without a passing test run after the final edit, that gets rejected too.
 
-**What happens.** The agent works, then tries to finish. Amness runs `npm test`. If it fails, the finish is rejected and the agent must keep going. Amness also compares the agent's summary with what really happened. If the summary says "all tests pass" but no test ran after the last edit, it is rejected too.
+In CI or scripts, you get a clean exit code: `0` means finished and verified, `1` means it didn't pass. Inside interactive chat, `/verify npm test` sets the same gate.
 
-**Why it is useful.** You can run this in CI or a script and trust the exit code: `0` means finished and verified, `1` means not finished. In the chat, `/verify npm test` does the same.
-
-### 3. Keep the cost under control
-
-Long tasks can use a lot of tokens (the pieces of text you pay for). Amness lets you set a limit and tells the model about it:
+### 3. Cap token spend without losing the answer
 
 ```
 /budget 200k
 ```
 
-**What happens.** The limit applies to each request you send. At 50%, 75% and 90% of it, the model is told to start wrapping up. Just before the limit, Amness asks for one last short report, so you get what was found instead of a bare "budget exhausted" error. The sidebar shows the percentage used.
+Sets a per-request token budget. At 50%, 75%, and 90% spent, Amness nudges the model to stop exploring and converge. Right before hitting the cap, it makes one last tool-less call asking for a concise status report—so a big run ends with useful findings instead of a dead `"budget exhausted"` error. The sidebar shows budget usage live. See [Budgets and subagents](docs/budgets.md).
 
-**Why it is useful.** Exploring a big codebase with subagents can burn tokens fast. The limit and the notes keep a long run from ending with nothing. See [Budgets](docs/budgets.md).
-
-### 4. Use a local model (no API key)
+### 4. Run completely local (no API key)
 
 ```bash
-ollama pull qwen2.5-coder:7b          # download a model that can call tools
-amness                                # start the chat, then type /provider and choose "Ollama (local)"
+ollama pull qwen2.5-coder:7b          # any tool-capable local model
+amness                                # then run /provider and choose "Ollama (local)"
 ```
 
-Or, for one headless task:
+Or run a single headless task directly:
 
 ```bash
 amness run --provider ollama --model qwen2.5-coder:7b "list the TODO comments in src"
 ```
 
-**Why it is useful.** Your code never leaves your machine. Small local models are weaker at calling tools, so start with simple tasks. See [Providers](docs/providers.md).
+Your code never leaves your machine. Smaller local models vary widely in tool-calling reliability, so start with focused tasks and run `amness doctor` to see what jobs a local model can handle. See [Providers and models](docs/providers.md).
 
-### 5. Test whether a harness change really helps
+### 5. Measure whether a harness change actually helps
 
-Do not guess whether the reviewer, a guard, or a different model helps. Measure it:
+Don't guess whether a reviewer, a guard, or a different model is worth the tokens—benchmark it:
 
 ```bash
 amness eval --builtin hard --variants baseline,full,full+review --trials 3
 ```
 
-It runs 6 built-in tasks under three setups, 3 times each, and prints a table like this:
+This runs 6 built-in tasks across three harness configurations, 3 trials each, and reports paired task-level stats:
 
 ```
 variant        pass [95% CI]     pass^3   tok/solved   steps   secs
@@ -187,113 +174,110 @@ full+review    89% [67%-100%]    83%      26.3k        9.9     19.5
 reading: with 6 tasks only differences above ~81 points can be detected; "inconclusive" means the data cannot tell.
 ```
 
-**How to read it.**
-- `pass` is the share of runs that solved the task, with a 95% confidence range in brackets. A wide range means "not sure yet".
-- `pass^3` is the chance that all 3 tries at a task succeed (how reliable it is).
-- `tok/solved` is the tokens spent for each solved task. A setup that is cheap but fails a lot is not cheap.
-- The last line is the honest summary. Here the answer is: no difference is visible, and `full+review` costs almost twice the tokens. That was a real run (gpt-4.1-mini).
+- `pass` is the task-level pass rate with a 95% bootstrap confidence interval.
+- `pass^3` is the reliability rate—the odds that all 3 trials pass.
+- `tok/solved` counts total tokens (including failed runs) divided by solved tasks, so a cheap setup that fails often doesn't look falsely efficient.
+- The bottom line keeps you honest: in this real `gpt-4.1-mini` run, there's no detectable pass-rate gain, while `full+review` burns nearly double the tokens.
 
-**Why it is useful.** You see what each part of the harness really costs and gives. You can run it on your own tasks too: [Evaluation guide](docs/evaluation.md).
+You can run the same harness against your own task suite—see [Evaluating the harness](docs/evaluation.md).
 
-### 6. Add your own rule with a plugin
+### 6. Write custom guardrails as a plugin
 
-A plugin is a TypeScript file that runs inside Amness. This one refuses to edit lockfiles and makes the agent say how it verified its work. Save it as `.amness/plugins/house-rules.ts`:
+Plugins are plain TypeScript files that hook straight into the loop. Save this as `.amness/plugins/house-rules.ts` to block lockfile edits and require a verification note before finishing:
 
 ```ts
 export default {
   name: "house-rules",
   hooks: {
-    // runs before every tool call
+    // Runs before every tool call
     PreToolUse: ({ tool, args }) =>
       /package-lock\.json$/.test(String((args as any).path)) && tool.endsWith("_file")
-        ? { block: "lockfiles are generated: run the package manager instead" }   // refuse, and tell the model why
-        : undefined,                                                                 // otherwise do nothing
-    // runs when the agent tries to finish
+        ? { block: "lockfiles are generated: run the package manager instead" }
+        : undefined,
+
+    // Runs when the agent tries to finish
     Stop: ({ summary }) =>
       /test|build|lint/i.test(String(summary)) ? undefined : { block: "Say which command you ran to verify this." },
   },
-  variants: { strict: { off: [], verify: true } },   // a setup you can compare against the default in an eval
+  // Named variant you can benchmark directly with `amness eval`
+  variants: { strict: { off: [], verify: true } },
 };
 ```
 
-**What happens.** The next time you start Amness in this project, it asks you to approve the plugin (it shows what the file appears to touch). After that, the two rules apply to every session. A `block` message goes back to the model as the reason, so it can change its plan.
-
-**Compare it with the default** (see example 5):
+The next time you open Amness in that repo, it shows what the plugin touches and asks you to approve that exact version. Once approved, any `{ block }` message goes back to the model so it can adjust its plan. Benchmark it against the default with:
 
 ```bash
 amness eval --plugin .amness/plugins/house-rules.ts --variants full,strict --trials 3
 ```
 
-More plugin ideas (finish gates, policies, loop strategies, custom metrics) are in [Plugins](docs/plugins.md) and the [Cookbook](docs/cookbook.md).
+More recipes (finish gates, policy as code, custom loop strategies, custom metrics) live in [Plugins](docs/plugins.md) and the [Cookbook](docs/cookbook.md).
 
-### 7. Stop the agent before a step and change it
+### 7. Pause mid-run and steer a tool call
 
 ```
 ❯ /advanced
 ```
 
-Press `Ctrl+X` (the keys go to the frames), press `Tab` until **Tools** is chosen, press `b` (a pause on every tool call), then `Esc` (the keys go back to the message box). The view stays open beside the chat. Now ask for something:
+Press `Ctrl+X` to focus the inspector, `Tab` to **Tools**, `b` to set a breakpoint on every tool call, and `Esc` to return to the input box. Then send a task:
 
 ```
 ❯ run the tests and fix what fails
 ```
 
-**What happens.** Before the first tool call runs, the run stops and the Advanced view opens with "⏸ Paused before sh runs". Press `e` to edit the arguments (for example remove a `--watch` flag), `s` to skip the call, or `d` to deny it with a reason. Press `c` (or `Enter` on the empty message box) to go on, or `n` to go on and stop again at the next call. The timeline marks every change you made.
+Right before the first tool runs, the loop halts and shows `⏸ Paused before sh runs`. Press `e` to edit the arguments (say, stripping `--watch`), `s` to skip the call, or `d` to deny it with a reason. Hit `c` (or `Enter` on an empty input) to resume, or `n` to step to the next point. Every edit is logged on the timeline, and you can press `r` afterward to replay the chat under different harness settings. See [Advanced mode](docs/advanced.md).
 
-**Why it is useful.** You can test an idea about the loop (a hint, a different argument, a guard switched off) on a real run, without changing any code. Then `r` replays the chat with the harness as it is now, to see what a settings change would do. See [Advanced](docs/advanced.md).
+## What's in the box
 
-## What you get
-
-| | |
+| Area | Capabilities |
 |---|---|
-| **A loop that checks itself** | A finish is compared with a record of what really ran (edits, commands, exit codes). Your `verify` command must pass. An optional independent reviewer can object. Loops, stalls and malformed calls are caught. Token budget notes and a final report mean a long run ends with an answer, not a bare "budget exhausted". |
-| **Guardrails you control** | Permission rules (allow / ask / deny) with a safety floor that holds even in `yolo`, an OS sandbox (macOS, Linux), secrets masked before the model sees them, commands copied from untrusted text need approval, `/undo` also reverts what shell commands changed. |
-| **Cost under control** | Staged context trimming that keeps the provider's prompt cache valid, each file line sent once (a re-read sends only new lines), a shared rate limiter for parallel agents (honours `Retry-After`), subagent budget slices, optional routing of exploration to a cheaper model, optional server-side compaction. |
-| **Mix models** | Give each job its own model, on any provider or your own server (`/models explore server:lab`), each with its own key and settings. Check a model first with `amness doctor`. A stronger model can advise a cheaper one, and a recovery ladder starts cheap and moves up only when trouble adds up. Local models get help: broken tool calls are repaired, calls written as text can be taken, and a server that cuts the prompt is noticed. See [Models per job](docs/features.md#models-per-job-and-a-fallback). |
-| **Make it yours** | [Plugins](docs/plugins.md) (in-process hooks on 8 loop events, tools, prompt rewrites, eval graders and variants), shell hooks, skills, custom subagents, MCP servers, your own slash commands, `AGENTS.md`, a library API. |
-| **See inside, change it live** | `/advanced`: the whole session as boxes you step through (hooks, context, each exact request, tools, guards, the finish gate), with full details. Pause at a box and change the next step, replay a chat with the current harness, or fork a new chat from any step. Terminal and desktop. See [Advanced mode](#advanced-mode-see-and-pause-every-step). |
-| **Evaluate and improve** | `amness eval` (ablations, SWE-bench-format suites, injection suite, leak audit), trace replay, failure mining, `amness tune` (changes kept only if they hold on unseen tasks). |
-| **Works where you work** | Several things at once: `/bg <task>` runs a task in the background in its own worktree, the desktop app keeps a chat working while you open another (each with its own provider), and `amness run --background` from scripts. A desktop app (`amness-desktop`), full-screen and inline terminal UI, headless mode, git worktree sessions with `/review` and `/pr`, scheduled runs, a GitHub Action, an editor server (`amness acp`), image input, session branching. |
+| **Self-checking loop** | Compares `finish` summaries against a ledger of real edits, commands, and exit codes. Enforces your `verify` command and an optional independent reviewer. Catches repeated calls, cycles, stalls, and malformed arguments. Budget warnings and a final tool-less report prevent empty-handed stops. |
+| **Guardrails you own** | `allow` / `ask` / `deny` rules with a hard safety floor that holds even in `yolo`. Optional OS sandbox (Seatbelt on macOS, Bubblewrap on Linux, or Docker). Secrets masked before reaching the model or traces. Shell commands copying untrusted web/MCP text require approval. `/undo` rolls back shell side effects too. |
+| **Prompt-cache & cost control** | Staged compaction that avoids unnecessary cache breaks, line-level file read deduplication (each line sent once while still in context), shared concurrency/rate-limit gate honoring `Retry-After`, subagent budget slices, optional cache-aware routing to cheaper models, and optional OpenAI server-side compaction. |
+| **Mix and match models** | Assign different models to roles—`explore`, `compact`, `review`, `cheap`, `advisor`—across providers or saved local servers (`/models explore server:lab`), each with its own key and profile. Qualify models with `amness doctor`. Pair a stronger advisor with a cheaper executor, or configure a recovery ladder that only escalates when trouble accumulates. Local models get JSON/argument repair, text tool-call rescue, and silent-truncation detection. See [Models per job](docs/features.md#models-per-job-and-a-fallback). |
+| **Programmable harness** | [Plugins](docs/plugins.md) (in-process hooks across 8 loop events, custom tools, prompt rewrites, policies, finish gates, eval graders, and variants), shell hooks, skills, custom subagents, MCP servers (client and server), custom slash commands, `AGENTS.md`, and a TypeScript library API. |
+| **Live lifecycle debugger** | `/advanced`: step through every request, hook, tool call, guard, and finish check; set debugger breakpoints to edit steps live; replay recorded chats offline; or fork a new chat from any step. Works in both terminal and desktop. See [Advanced mode](#advanced-mode-inspect-and-pause-every-step). |
+| **Built-in evaluation** | `amness eval` (ablations, SWE-bench-style suites, prompt-injection suite, leak audit), offline trace replay, failure mining into regression tasks, and `amness tune` (bounded settings search gated on held-out tasks). |
+| **Multi-surface & parallel** | Run background tasks in isolated worktrees (`/bg <task>` or `amness run --background`), keep chats working in parallel in `amness-desktop` (each with its own provider and automatic git worktree), or use the full-screen/inline TUI, headless CLI, `/review` & `/pr`, cron schedules, GitHub Action, `amness acp` editor server, image inputs, and session branching. |
 
-Models: OpenAI (Responses and Chat), Claude, and any OpenAI-compatible local server. The one required dependency is Electron, for the desktop app (the Claude SDK is an optional one that npm installs for you).
+Supports OpenAI (Responses and Chat Completions), Anthropic Claude, OpenRouter, and any OpenAI-compatible local server. Electron is the only required dependency (for the desktop app); `@anthropic-ai/sdk` is an optional dependency that npm installs automatically when available.
 
-## Choose Amness if, choose something else if
+## When Amness fits—and when it doesn't
 
-**Choose Amness if** you want to pick the model per task or per role, run it from CI with your own limits, write your own guardrails or loop rules as code, compare harness changes with statistics, or read and modify every part of the agent.
+**Good fit if** you want per-task or per-role model control, CI runs with strict budgets and verification gates, guardrails written as code, statistical comparisons of harness changes, or full visibility into the agent loop.
 
-**Choose something else if** you want the most polished zero-config experience, you rely on a subscription plan rather than API keys, you need a Windows sandbox or a VS Code extension today, or you do not want to maintain tooling. Amness is young and has one maintainer.
+**Probably not for you if** you want the most polished zero-config experience out of the box, depend on a consumer subscription plan instead of API keys, need a Windows sandbox or VS Code extension today, or don't want to touch agent tooling. Amness is young and maintained by one person.
 
 ## Status: what is and is not proven
 
-- **Tested:** about 780 automated tests (scripted models, mock servers, real git repositories, a pseudo-terminal), plus about 130 checks that drive the real desktop window (`npm run test:desktop-ui`, run on macOS only so far), CI on Linux and Windows, and a Docker and npm-package smoke test.
-- **Measured on real models (small):** the guards and the reviewer showed no detectable pass-rate effect on [these tasks and models](docs/evaluation.md#measured-results-so-far); the guards and reviewer cost extra tokens, most visibly on strong models. Every newer feature (models per job, the advisor, the recovery ladder, `amness doctor`, routing, `tune`, best-of-n, parallel parts, language-server diagnostics, the approval reviewer) is implemented and unit-tested but **not yet shown to help on real work**. The [roadmap](ROADMAP.md) lists the measurements still to run.
-- **Advanced mode:** tested (automated tests and the real desktop window) and tried once on a real task. Full recording measured at 1.6 times the normal trace size on 84 real sessions.
-- **Platforms:** developed on macOS and Linux. Windows runs the test suite but has no OS sandbox. Installed from npm; the Claude SDK comes with it.
-- Cost figures are estimates. Small local models vary widely in tool-calling quality.
+- **Automated tests:** ~780 automated tests (scripted models, mock HTTP servers, real git repos, and a pseudo-terminal), plus ~130 real-window Electron checks (`npm run test:desktop-ui`, macOS only so far), Linux/Windows CI, and Docker + npm-pack smoke tests.
+- **Real-model measurements (small so far):** On [the tasks and models measured to date](docs/evaluation.md#measured-results-so-far), the guards and reviewer showed no statistically detectable pass-rate lift while adding token overhead (most noticeable on stronger models). Newer additions—per-job models, advisor, recovery ladder, `amness doctor`, routing, `tune`, best-of-n, parallel parts, LSP diagnostics, and the approval reviewer—are implemented and unit-tested, **not yet proven to help on real workloads**. [ROADMAP.md](ROADMAP.md) tracks the remaining measurements.
+- **Advanced mode:** Covered by automated tests and real desktop-window checks, and exercised once on a live model task. Full recording overhead was measured at 1.6× across 84 real traces.
+- **Platforms:** Built and tested primarily on macOS and Linux. Windows runs the test suite, without an OS sandbox.
+- Cost numbers are estimates, and small local models vary widely at tool calling.
 
 ## Documentation
 
-| | |
+| Guide | What it covers |
 |---|---|
-| [Getting started](docs/getting-started.md) | a step-by-step first session, with screenshots |
-| [Cookbook](docs/cookbook.md) | 12 task-based recipes: CI, best-of-n, budgets, plugins, evals, schedules |
-| [Using the chat](docs/usage.md) | commands, keys, modes, mentions, images |
-| [Advanced mode](docs/advanced.md) | step through everything the agent did, pause at a box and change the next step, replay and fork |
-| [The desktop app](docs/desktop.md) | `amness-desktop`: the same agent in a window |
-| [Features in depth](docs/features.md) | everything above, one section each |
-| [Plugins: the harness as code](docs/plugins.md) | write your own loop rules, guardrails, tools and graders |
-| [Evaluating the harness](docs/evaluation.md) | `amness eval`, statistics, measured results |
-| [Bake-off: Amness vs Claude Code vs Codex](docs/bench.md) | run the same tasks through several agent tools and compare, with a Windows setup guide |
-| [Budgets and subagents](docs/budgets.md) | why runs ran out of budget, rate limits, what the vendors recommend |
-| [The agent loop](docs/agent-loop.md) · [Architecture](docs/architecture.md) | how it works inside |
-| [Providers, local models and models per job](docs/providers.md) · [Headless and CI](docs/headless.md) · [Library](docs/library.md) | using it |
-| [Safety and privacy](docs/safety.md) | what leaves your machine and what protects it |
-| [Development](docs/development.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) | contributing and what is next |
+| [Getting started](docs/getting-started.md) | Step-by-step first session, with screenshots |
+| [Cookbook](docs/cookbook.md) | 12 practical recipes: CI, best-of-n, budgets, plugins, evals, schedules |
+| [Using the chat](docs/usage.md) | Commands, shortcuts, permission modes, `@` mentions, images |
+| [Advanced mode](docs/advanced.md) | Pipeline inspector, breakpoints, live edits, offline replay, and forking |
+| [The desktop app](docs/desktop.md) | `amness-desktop`: the same agent in a native window |
+| [Features in depth](docs/features.md) | Deep reference for every subsystem |
+| [Plugins](docs/plugins.md) | Writing custom loop rules, guardrails, tools, and graders |
+| [Evaluating the harness](docs/evaluation.md) | `amness eval`, statistics, ablations, and measured results |
+| [Bake-off](docs/bench.md) | Comparing Amness, Claude Code, and Codex on the same tasks |
+| [Budgets and subagents](docs/budgets.md) | Token caps, rate limits, and why runs exhaust budgets |
+| [The agent loop](docs/agent-loop.md) · [Architecture](docs/architecture.md) | How the internals work |
+| [Providers & models](docs/providers.md) · [Headless & CI](docs/headless.md) · [Library API](docs/library.md) | Integration guides |
+| [Safety and privacy](docs/safety.md) | What leaves your machine, what protects you, and what doesn't |
+| [Development](docs/development.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) | Contributing and what's next |
 
-**Safety in four lines.** Data goes only to the provider you configure; there is no telemetry. File tools stay inside the project and must read a file before editing it; shell commands are **not** sandboxed unless you turn the sandbox on (`/sandbox workspace`). Text from the web or tool servers is treated as data. Treat hooks, plugins, skills and `AGENTS.md` from a repository you cloned as untrusted: project hooks, plugins and allow-rules only run after you approve that exact version of the files.
+**Safety in short:** Data goes only to the model provider you configure—there is zero telemetry. File tools are confined to your project and enforce read-before-edit. Shell commands are **unsandboxed** unless you turn the sandbox on (`/sandbox workspace`). Web and MCP outputs are treated as untrusted data. Treat repo-level hooks, plugins, skills, and `AGENTS.md` from untrusted checkouts with care: project hooks, plugins, `.mcp.json`, and `allow` rules never load until you approve that exact version.
 
 ## Contributing
 
-Issues and pull requests are welcome. `npm install && npm test` runs the suite (about two minutes); `npm run typecheck` checks types; `python3 test/pty/tui.py` drives the real terminal UI. See [docs/development.md](docs/development.md).
+Issues and pull requests are welcome. Run `npm install && npm test` for the full test suite (~2 minutes), `npm run typecheck` for types, and `python3 test/pty/tui.py` for the real terminal UI tests. See [docs/development.md](docs/development.md).
 
 Licensed [MIT](LICENSE) © 2026 amirhossein jofreh.

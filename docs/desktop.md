@@ -1,113 +1,109 @@
 # The desktop app
 
-Amness also runs as a desktop app. It is the same agent as the terminal app, with the same settings, API keys, conversations, permissions and safety rules. Only the window is different.
+`amness-desktop` runs the exact same agent as the terminal CLI—sharing your settings, API keys, conversation history, permissions, plugins, MCP servers, and safety rules—inside a native Electron window.
 
 ![The desktop app after a fix: the turn folded to one line, the answer, and the side panel](images/desktop.png)
 
-## Start it
+## Launching it
 
 ```bash
-npm install -g amness            # installs both commands: amness and amness-desktop
+npm install -g amness            # installs both `amness` and `amness-desktop`
 cd ~/your-project && amness-desktop
 ```
 
-You can also give a folder (`amness-desktop ~/code/api`) or use `amness desktop`. When you start it from a dock or a menu, it opens your last project.
+You can also pass a project path (`amness-desktop ~/code/api`) or run `amness desktop`. Launched from a dock or app menu without arguments, it reopens your last project. If no API key is configured yet, it prompts you on first start and stores the key in the same OS keychain as the CLI.
 
-The first time, if no API key is set, the app asks for one. Keys are saved in the same place as for the terminal app (your system keychain when there is one).
-
-| Option | What it does |
+| Flag | What it does |
 |---|---|
-| `--browser` | Opens the app in your browser instead of its own window. |
-| `--no-window` | Starts only the local server and prints its address. |
-| `--port n` | Uses this port instead of a free one. |
-| `--connect <address> [--token <token>]` | Opens a running `amness serve` (on this computer or another one) in the window, instead of starting an agent here. See [Amness as a service](api.md). |
+| `--browser` | Opens the UI in your default browser instead of an Electron window |
+| `--no-window` | Starts only the local backend server and prints its URL |
+| `--port <n>` | Binds to a specific port instead of picking a free one |
+| `--connect <url> [--token <token>]` | Connects the desktop window to a remote or running `amness serve` instance instead of starting a local agent (see [Amness as a service](api.md)) |
 
-## What is in the window
+## Inside the window
 
-The window runs the terminal app itself (the same `App`), so everything the terminal can do, the window can do too. When a feature is added to the terminal app, the window has it as well.
+Because the desktop window drives the CLI's own `App` class under the hood, every command, dialog, and panel feature stays in sync between terminal and desktop.
 
 ![An edit waiting for approval in the desktop app, with the diff](images/desktop-approval.png)
 
-- **Every command.** Type `/` in the message box for the same commands and suggestions as in the terminal, with their arguments (`/mode p` suggests `plan`). `!cmd` runs a shell command, `#note` saves a memory. `Ctrl/⌘ K` opens a searchable list of all commands. What a command prints (for example `/status`, `/loop`, `/tokens`) appears in the conversation in the terminal's colours, with a Copy button.
-- **Every dialog.** Approvals, pickers (`/model`, `/resume`, `/theme`…), questions and help open as windows: the same dialogs as in the terminal. Press `1`–`9` to choose; in a list, type to search. If you say no to an approval, Amness asks what to do instead. When Amness shows a plan, **Yes, after I edit the plan** opens it in an editor first.
-- **Edit an earlier message.** Hover your message and click **✎ Edit**. Change it, then **Save & resend**: Amness goes back to before it (files too) and sends the new version. The old version is kept as a branch.
-- **Chat.** Replies stream in with formatted text, tables and code blocks (with Copy).
-- **Steps: what happens now is open, the rest folds.** While Amness works, its steps sit on a timeline. The step happening now is open (an edit shows its diff, a command its output); earlier steps fold to one line each. Reads and searches in a row are one "Explored" step. When the turn ends, all of its work folds into one line, for example "Worked 1m 10s · 8 steps · read 5 · edited 2 · ran 3", with the changed files as chips you can click. The answer stays below it, in full. Open anything by clicking it; what you open or close stays that way. `Ctrl/⌘ E` opens everything at once.
-- **Subagents.** Subagents that run side by side share one card, with a row each (task, current step, steps, time). A working agent shows its newest steps; a finished one folds to one line. Click a row for all its steps and its answer.
-- **Thinking.** The model's thinking appears in the conversation where it happens. It is open while it forms, so you can read along. When the next step or the answer starts, it folds to one line ("Thought for 3s") with a short preview. Click it to read it again. In a finished turn, the thinking lines are inside the folded "Worked" line, in order.
-- **Live status.** While Amness works: what it is doing, the time, the tokens so far with a small chart, the step number, and any messages waiting in the queue. `Esc` or **Stop** interrupts.
-- **Choose the tools.** **Preferences → Extend → Tools** (or `/tools`) opens a window with every tool in groups (built-in kinds, each MCP server, each plugin). Each tool, or a whole group, has an **On / On demand / Off** switch. On demand tools are found with `tool_search` when the model needs them, so they cost almost nothing until then. The window shows each tool's token cost and the total for every request, has a search box, and saves for this project, all your projects or this chat.
-- **What the model sees.** The **Inspect** menu has three entries: **System prompt**, **Raw messages** (every message as stored, as JSON) and **Requests** (each model call exactly as it was sent: the endpoint and the JSON body, without the API key, then the reply). Each opens a window with a **Copy** button. In the terminal, use `/context`.
-- **Reports open in a window.** Each thing has one home. The **Inspect** button in the top bar (`Ctrl/⌘ I`) is for looking at the session: tokens and cost, the agent loop, todos, status, what the model sees, policy decisions, cache, background tasks and processes. **Preferences** is for changing things: tools, plugins and catalogs, MCP servers, skills, subagents, hooks, permission rules, memory notes and limits. The workspace panel is an at-a-glance view; click a tile at its top for the details. A report never goes into the conversation, and a command that answers in one line shows a short message that goes away by itself.
-- **Workspace panel** (right, `Ctrl/⌘ J`). Four tiles at the top show context, cost, tokens and cache. Below them, sections you can fold (your choice is remembered) show the same information as the terminal sidebar: the agent loop of the current or last run (gather ▸ act ▸ verify, each step with its time; click a step to open it), the session (model, API, effort, branch, mode, sandbox), context use with a chart per request and what fills it, usage (tokens, cache, reasoning, budget, cost, last turn), todos, changed files (with **Rewind…**, **Diff** and **Undo last turn**), background processes, skills, plugin status, tools, MCP servers and memory notes, and a tip.
-- **Sidebar** (left, `Ctrl/⌘ B`). **Chats** lists your conversations, one slim line each with how long ago (`4m`, `3h`, `Tue`, `26 Oct`), grouped into Today, Yesterday, Previous 7 days, Previous 30 days and Older. Today and Yesterday are open; older groups are folded to their name and a count. Click a group to open or fold it (Amness remembers). An open group shows its 5 newest conversations, then "Show N more". A dot marks the open conversation; it pulses while Amness works, and it is never hidden. Hover a line to see its last messages in a card beside the list. A search shows every match. **Files** shows the project tree; files changed in this conversation are marked.
-- **Several chats at once.** Open another chat or a new one while a chat works: the working chat keeps going behind it, in its own worktree when both are in the same git project. Its line pulses while it works and is marked when it waits for your answer; chats working in another project are listed under **Working now**. Each chat keeps its own provider and model. See [Work on several things at once](features.md#work-on-several-things-at-once-background-tasks-and-live-chats).
-- **File view.** Click a file, or a path in a reply such as `src/app.ts:12`, to open it next to the chat. Lines Amness changed are highlighted, and the view updates when Amness edits the file. **@ Mention** adds the file to your message; **Open in editor** uses `$VISUAL` or `$EDITOR` (for example `code`), or your system's default app.
-- **Model and provider.** Click the model name for the model, reasoning effort, providers and API keys, models for roles, budget, token use and cache. These open the same dialogs as `/model`, `/effort`, `/connect` and `/models`.
-- **Projects.** Click the project name to open another folder or a recent project, or for hooks, permissions, plugins, agents and `/init`.
-- **Small windows.** Below 1280 pixels wide the workspace panel opens over the chat as a drawer; below 1000 pixels the sidebar does too. Click outside a drawer to close it. Below 1150 pixels the file view covers the chat while it is open.
-- **Tooltips.** Hover a button, a menu item, a panel tile or a section header to see what it does, with its shortcut (`⌘K` on a Mac, `Ctrl+K` elsewhere) and the command it runs (`/effort`). A tooltip appears after a short pause, then at once as you move to the next button. In menus and the sidebar it opens beside the item, so it does not cover the next one. Keyboard focus (`Tab`) shows it too. In the workspace panel, **Context** draws one bar per request (the cached part lighter). Hover a bar for that request: tokens sent, the share of the context window, cached tokens, tokens received and reasoning, the cost estimate and when it ran. The panel updates in place, so what is under the pointer does not blink while Amness works. Checked in the real window by `npm run test:desktop-ui`.
-- **Notifications.** When a turn takes more than 20 seconds and the window is in the background, you get a desktop notification.
+### Chatting & steering
+
+- **Full slash-command parity:** Type `/` for autocomplete with argument hints (`/mode p` suggests `plan`), `!cmd` for shell commands, and `#note` to save a memory. Press `Ctrl/⌘ K` to search all commands. Command output renders in terminal colors with a one-click Copy button.
+- **Native dialogs for approvals & pickers:** Approvals, `/model`, `/resume`, `/theme`, and questions open as modals—press `1`–`9` to choose, or type to filter lists. Rejecting an approval lets you tell the agent what to do instead; approving a plan lets you choose **Yes, after I edit the plan** to tweak it first.
+- **Edit & resend earlier messages:** Hover any of your messages and click **✎ Edit**, then **Save & resend**. Amness rewinds both the conversation and modified files back to that point and preserves the original timeline as a branch.
+- **Foldable turns & live timeline:** While working, only the active step stays expanded (showing live diffs or command output); completed steps collapse to one line each, and consecutive reads group under **Explored**. When a turn finishes, all work folds into a single summary line (e.g., `Worked 1m 10s · 8 steps · read 5 · edited 2 · ran 3`) with clickable changed-file chips above the final answer. Click any step to expand it, or press `Ctrl/⌘ E` to toggle everything.
+- **Thinking & subagents:** Model thinking streams open in place and folds down to `"Thought for 3s"` once the next step starts. Parallel subagents share a single grouped card showing each agent's task, step, and elapsed time—click any row for its full trace and report.
+- **Live status & background alerts:** Displays the current phase, elapsed time, token sparkline, step counter, and queued steering messages (`Esc` or **Stop** interrupts). Turns running longer than 20 seconds send a desktop notification when the window is in the background.
+
+### Panels, files & parallel chats
+
+- **Left sidebar (`Ctrl/⌘ B`):**
+  - **Chats** groups your history into *Today*, *Yesterday*, *Previous 7 days*, *Previous 30 days*, and *Older* (with search, relative timestamps, hover previews of recent messages, and a pulsing dot on active chats).
+  - **Files** displays the project tree and highlights files edited in the current conversation.
+- **Multiple live chats at once:** Starting or opening another chat while one is running keeps the first chat working in the background—automatically spinning up an isolated git worktree if both chats target the same repo so they never step on each other's files. Each chat keeps its own provider and model, and waiting approvals surface under **Working now**. See [Work on several things at once](features.md#work-on-several-things-at-once-background-tasks-and-live-chats).
+- **Side-by-side file viewer:** Click any file in the sidebar—or any `path:line` reference in a reply—to inspect it beside the chat. Agent edits highlight live as they land, with quick buttons for **@ Mention** and **Open in editor** (`$VISUAL` / `$EDITOR` or your OS default).
+- **Right workspace panel (`Ctrl/⌘ J`):** Four summary tiles at the top (context, cost, tokens, cache), followed by collapsible sections mirroring the terminal sidebar: the loop trace (`gather ▸ act ▸ verify`), session info, per-request context bar chart (hover any bar for exact prompt/cache/reasoning/cost details), usage, todos, changed files (with **Rewind…**, **Diff**, and **Undo last turn**), background processes, skills, plugin status, tools, MCP servers, and memory notes.
+- **Responsive layout:** On narrower windows, the workspace panel (< 1280 px) and sidebar (< 1000 px) slide in as drawers, and the file viewer (< 1150 px) overlays the chat.
+- **Discoverable tooltips:** Hovering (or tabbing onto) controls, panel tiles, and context bars reveals both the keyboard shortcut and the equivalent slash command.
+
+### Inspecting & choosing tools
+
+- **One home per action:** Click **Inspect** (`Ctrl/⌘ I`) in the top bar for read-only views—tokens, loop trace, status, policy log, cache stats, background tasks, **Advanced mode**, plus **System prompt**, **Raw messages**, and **Requests** (exact wire JSON without API keys, with Copy buttons). Reports open in dedicated modals instead of cluttering the transcript.
+- **Tool picker:** Open **Preferences → Extend → Tools** (or run `/tools`) to toggle individual tools—or entire MCP servers and plugins—between **On**, **On demand** (loaded via `tool_search` only when needed), and **Off**, with per-tool token estimates and scope selection (this chat, this project, or global).
+- **Quick switchers:** Click the model pill in the header for `/model`, `/effort`, `/connect`, `/models`, and budget controls. Click the project name to switch folders or jump to hooks, permissions, plugins, agents, and `/init`.
 
 ## Preferences
 
-Click **Settings** at the right of the top bar, or press `⌘,` (macOS) or `Ctrl+,`.
+Open **Settings** in the top-right corner (`⌘,` on macOS, `Ctrl+,` elsewhere).
 
-**Every change waits for Apply.** A changed setting gets a dot, and so does its tab. The footer counts the changes: **3 changes not applied yet · Revert · Apply**.
+Changes are staged until you click **Apply**—modified rows and tabs show a dot, and the footer tracks pending edits (**3 changes not applied yet · Revert · Apply**):
 
-- Appearance changes show at once, so you can see them. **Revert** puts them back.
-- Agent settings run only when you click **Apply**. They run the same command you would type in the terminal (for example `/sandbox workspace`), so both apps behave the same.
-- Your changes stay while you switch tabs, and each tab shows what is saved now.
-- If you close Preferences (✕, `Esc` or a click outside) with changes left, it asks: **Discard**, **Keep editing** or **Apply and close**.
-- Buttons that open their own dialog (**Manage…** for keys and servers, **Show…** for memory notes and permission rules) ask you to apply or revert first.
+- **Appearance** changes preview live immediately; **Revert** restores them.
+- **Agent settings** apply when you click **Apply**, executing the exact same slash commands as the terminal (e.g., `/sandbox workspace`) so behavior never diverges.
+- Closing Preferences with unapplied edits prompts you to **Discard**, **Keep editing**, or **Apply and close**.
 
-The settings come from one shared list, which the terminal shows with `/settings`, and are saved in the same files. A setting about the code is saved for this project (`.amness/settings.local.json`), a setting about you for all your projects (`~/.amness/config.json`). Each row shows where its value comes from, and **Save for** next to Apply lets you choose this chat, this project or all projects. See [Settings for this chat, this project or all your projects](usage.md#settings-for-this-chat-this-project-or-all-your-projects).
+Settings come from the same shared schema as `/settings` in the terminal. Project-specific settings save to `.amness/settings.local.json`, personal defaults save to `~/.amness/config.json`, each row displays where its active value comes from, and **Save for** lets you target this chat, this project, or all projects. See [Settings scope](usage.md#settings-for-this-chat-this-project-or-all-your-projects).
 
-| Section | What you can set | In the terminal |
+| Tab | What's inside | Terminal equivalent |
 |---|---|---|
-| Appearance | Theme (System, Dark, Light, Retro), accent colour, interface size, chat text size, code font, density, reduce motion | none (the terminal's own font and colours decide these) |
-| Chat | The mode a new window starts in, send with Enter or ⌘/Ctrl+Enter, fold finished turns, open the current step by itself, notifications | `/notify` (the others are window only) |
-| Model | Provider (cloud providers and your saved servers), keys and servers (**Manage…**), model, reasoning effort, fallback model, models for each job, tool call every step (per model, for task runs), thinking budget, keep thinking and extra request fields (per model, for local servers), server-side compaction (OpenAI), router, wire API | `/provider`, `/connect`, `/model`, `/effort`, `/models`, `/set toolChoice`, `/set compactAt`, `/router`, `/api` |
-| Context and limits | Budget per turn, context window, requests at once, Claude task budget | `/budget`, `/set contextWindow`, `/set maxConcurrent`, `/set taskBudget` |
-| Harness | Each guard on or off, step limit, no-progress limit, context budget, cost-aware rewrites, defaults | `/harness` |
-| Safety & quality | Sandbox, verify command, check after each edit, language-server errors, independent reviewer, approval reviewer, permission rules | `/sandbox`, `/verify`, `/check`, `/lsp`, `/reviewer`, `/approver`, `/permissions` |
-| Folders and trust | Folders outside the project the agent may use, trusted folders (add or remove), project hooks and plugins (ask again) | `/dirs`, `/set trusted remove:<path>`, `/trust` |
-| Search and memory | Tavily key for web search, semantic memory, memory notes | `/set tavilyKey`, `/memory embeddings`, `/memory` |
-| Advanced | Shell, loop strategy, system prompt, keep the cache warm, plan cache | `/shell`, `/strategy`, `/prompt`, `/keepwarm`, `/plans` |
-| Extend | Plugins, hooks, skills, subagents, MCP servers, the model profile, the tool list (each opens its own view) | `/plugins`, `/hooks`, `/skills`, `/agents`, `/mcp list`, `/profile`, `/tools` |
-| About | Version, project folder, settings file, shortcuts | |
+| **Appearance** | Theme (System, Dark, Light, Retro), accent color, UI scale, chat font size, code font, density, reduce motion | Window-only |
+| **Chat** | Default permission mode for new windows, Enter vs. `⌘/Ctrl+Enter` to send, auto-fold finished turns, auto-expand current step, notifications | `/notify` (rest are window-only) |
+| **Model** | Cloud providers & saved servers, keys (**Manage…**), model, reasoning effort, fallback, per-role models, `toolChoice`, thinking budget, `keepThinking`, extra request JSON, OpenAI server compaction, router, wire API | `/provider`, `/connect`, `/model`, `/effort`, `/models`, `/set toolChoice`, `/set compactAt`, `/router`, `/api` |
+| **Context & limits** | Token budget per turn, context window, max concurrent requests, Claude `taskBudget` | `/budget`, `/set contextWindow`, `/set maxConcurrent`, `/set taskBudget` |
+| **Harness** | Individual guard toggles, `maxSteps`, `stagnationTurns`, `contextBudget`, `governRewrites`, reset defaults | `/harness` |
+| **Safety & quality** | OS sandbox, `verify` command, post-edit `check`, LSP diagnostics, independent reviewer, approval reviewer, permission rules | `/sandbox`, `/verify`, `/check`, `/lsp`, `/reviewer`, `/approver`, `/permissions` |
+| **Folders & trust** | Allowed folders outside the repo, trusted directories, reset project hook/plugin trust | `/dirs`, `/set trusted remove:<path>`, `/trust` |
+| **Search & memory** | Tavily API key, semantic embeddings toggle, browse/manage memory notes | `/set tavilyKey`, `/memory embeddings`, `/memory` |
+| **Advanced** | Shell binary, loop strategy, system prompt variant, cache keep-alive, plan cache | `/shell`, `/strategy`, `/prompt`, `/keepwarm`, `/plans` |
+| **Extend** | Plugins, hooks, skills, subagents, MCP servers, model profile, tool picker | `/plugins`, `/hooks`, `/skills`, `/agents`, `/mcp list`, `/profile`, `/tools` |
+| **About** | Version, active project path, config location, keyboard shortcuts | — |
 
-Tested in the real window by `npm run test:desktop-ui` (`test/desktop-ui/prefs-check.js`).
+The desktop UI and preferences are verified against the real Electron window via `npm run test:desktop-ui` (needs a display; not run in headless CI). To customize the app icon, edit `cli/desktop/assets/icon.svg` and run `npm run desktop:icons`.
 
-The app has its own icon (the Amness mark) in the dock, the taskbar and the window. To change it, edit `cli/desktop/assets/icon.svg` and run `npm run desktop:icons`.
+## Keyboard shortcuts
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl/⌘ K` | All commands (or click **Search or run a command** in the middle of the top bar) |
+| `Ctrl/⌘ K` | Open command palette |
 | `Ctrl/⌘ N` | New conversation |
-| `Ctrl/⌘ O` | Open a project folder |
-| `Ctrl/⌘ P` | Go to a file |
-| `Ctrl/⌘ F` | Find in the conversation |
-| `Ctrl/⌘ E` | Expand or collapse all tool output and thinking |
-| `Ctrl/⌘ I` | Inspect: tokens, tools, status, MCP servers, skills, hooks and the other reports |
-| `Ctrl/⌘ B`, `Ctrl/⌘ J` | Show or hide the sidebar, the workspace panel |
-| `Shift+Tab` | Next permission mode |
-| `Ctrl/⌘ ,` | Preferences |
+| `Ctrl/⌘ O` | Open project folder |
+| `Ctrl/⌘ P` | Jump to file |
+| `Ctrl/⌘ F` | Find in conversation |
+| `Ctrl/⌘ E` | Expand / collapse all tool output and thinking |
+| `Ctrl/⌘ I` | Open Inspect menu |
+| `Ctrl/⌘ B` / `Ctrl/⌘ J` | Toggle left sidebar / right workspace panel |
+| `Shift+Tab` | Cycle permission mode |
+| `Ctrl/⌘ ,` | Open Preferences |
 
-## How it works, and why it is safe
+## Architecture & security
 
-`amness-desktop` starts a small server on your computer (address `127.0.0.1`, which other computers cannot reach) and opens an Electron window that shows it. The agent runs in Node: it is the terminal app's own `App`, started without a terminal (`ui: "remote"`). A small bridge (`cli/desktop/bridge.ts`) sends the window what the terminal would draw: the conversation, the side panel's data (`cli/tui/panel.ts`, shared by both), the App's dialogs and what commands print. It sends the window's actions back to the same App methods the terminal uses.
+`amness-desktop` spins up a local HTTP/SSE server bound strictly to `127.0.0.1` and loads it inside a sandboxed Electron window. The agent itself runs in Node via the terminal's `App` class in `ui: "remote"` mode, connected through a thin bridge (`cli/desktop/bridge.ts`) that syncs blocks, panel data (`cli/tui/panel.ts`), overlays, and user actions.
 
-To check the window the way a person uses it (typing, clicking, dialogs, panels), run `npm run test:desktop-ui`. It needs a screen, so it is not part of `npm test`.
+- **Per-launch auth token:** Every request requires a random token generated at startup, blocking other local processes or browser tabs from talking to your agent.
+- **Sandboxed renderer:** The UI page has no direct Node or filesystem access (only an IPC hook for the native folder picker).
+- **Safe rendering:** Model output and file contents render strictly as text/sanitized Markdown—never executed as code—and external links open in your system browser.
+- **Same trust rules:** Project hooks, plugins, `.mcp.json`, and allow-rules still require explicit approval of that exact file fingerprint.
 
-- Every request must carry a random key that is made new at each start. Other programs and websites cannot use your agent.
-- The page runs in Electron's sandbox, with no access to Node or to your files. It can only ask for a folder picker.
-- Text from the model and from files is always shown as text, never run as code.
-- Links open in your normal browser, not in the app.
-- Project hooks and permission rules are only used if you trusted that exact version of them in the terminal app (`amness`).
+## Download size & fallback
 
-## Size
-
-Electron comes with the package as a dependency, but its program (about 100 MB) is downloaded only the first time you start `amness-desktop`. That first start takes a little longer. If you only use the terminal app, nothing is downloaded.
-
-Set `ELECTRON_SKIP_BINARY_DOWNLOAD=1` to prevent the download. If Electron cannot start, `amness-desktop` opens the same app in a Chrome or Edge app window, or in your browser.
+Electron is listed as a package dependency, but its ~100 MB binary downloads only the first time you run `amness-desktop` (CLI-only users never download it). Set `ELECTRON_SKIP_BINARY_DOWNLOAD=1` to skip it entirely—if Electron isn't available, `amness-desktop` automatically falls back to a Chrome/Edge app window or your default browser.

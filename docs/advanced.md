@@ -1,261 +1,214 @@
-# Advanced: see and pause everything the agent does
+# Advanced mode: inspect and pause every step
 
-The Advanced view shows every part of a session as boxes you can step through: your messages, hooks, context, model calls, tools, guards and the finish gate. You can also pause the run at a box and change what happens next.
-
-In this page you will learn:
-
-- how to open the Advanced view and move through a session, forward and back
-- what each box shows, with full details
-- how to pause the run at a box and change the next step
-- how to replay a chat with your current settings, or fork a new chat from any step
-- how much is recorded, and how to limit the space it takes
+Advanced mode opens a live debugger for the agent loop. It lays out the entire session as an eight-stage pipeline you can scrub through frame by frame—your messages, hooks, context changes, raw model requests, tool calls, guards, and the finish gate—and lets you set breakpoints to pause the run and modify what happens next.
 
 <p align="center"><img src="images/advanced.png" alt="The desktop app with Advanced open beside the chat: the eight boxes and the loop above the chat, the run paused before edit_file with its actions above the message box, and the inspector on the right with the Waiting row and the arguments it is about to use" width="900"></p>
 
-## Open the Advanced view
+## Opening Advanced mode
 
-**What it is.** A view that shows the whole life of a session. It does not show in normal use. You open it when you want to look inside.
+Advanced mode stays hidden during normal use. Open it anytime you want to see why the agent made a decision, inspect the exact JSON sent to the model, check what a hook returned, or trace why a finish was rejected:
 
-**Why you would use it.** To understand why the agent did something: the exact request it sent, what a hook returned, why a guard stepped in, or why a finish was rejected.
+```text
+/advanced
+```
 
-**How to use it.**
+You can also toggle it from the **Inspect** menu (`≡ inspect` in the terminal, **Inspect** in the desktop top bar).
 
-1. Type the command in the chat (terminal or desktop):
+- **Browse past sessions:** Run `/advanced list` to open any saved trace from the current project, or pass a session ID prefix directly (`/advanced 20261115`).
+- **Close it:** Run `/advanced` (or `/advanced off`), or press `q` while the inspector has focus. If the run is currently paused at a breakpoint, the view stays open until you continue or stop the run.
 
-   ```
-   /advanced
-   ```
+Advanced mode works in the full-screen terminal, the desktop app, and the inline terminal (rendered as text without the diagram). If you only want a quick turn summary, `/loop` is still there.
 
-   You can also open it from the Inspect menu (`≡ inspect` in the terminal, **Inspect** in the desktop app).
+### Side-by-side layout
 
-2. To look at an older session of this project, type:
+Advanced mode opens **beside** your chat rather than replacing it, so you can keep conversing while you inspect:
 
-   ```
-   /advanced list
-   ```
+- **Pipeline strip (top):** The eight stages, the live progress marker, and the session timeline sit above the chat.
+- **Inspector (right):** The frame list and full payload details replace the normal sidebar. On terminals narrower than 120 columns, the inspector moves above the input box; on narrow desktop windows, it slides in as a drawer.
+- **Pause bar (above input):** Appears automatically whenever a breakpoint stops the run, showing the available actions right above the message box.
 
-   Pick a session from the list. You can also give the start of a session id: `/advanced 20261115`.
+Press `z` (or click `⤢` on desktop) to zoom Advanced mode to full screen. Press `z` or `Esc` to return to split view.
 
-3. To close it, type `/advanced` again (or `/advanced off`). You can also press `q` when the keys are on the inspector (see below). While the run waits at a pause, the view stays open until you continue or stop the run.
+**Keyboard focus:** Your input box keeps keyboard focus by default so normal typing never breaks. Press `Ctrl+X` to switch focus to the inspector (or click inside the inspector on desktop), and press `Esc` or `Ctrl+X` again to return focus to the input box.
 
-The view works in the full-screen terminal, in the inline terminal (as text, without the diagram) and in the desktop app. `/loop` still shows the short list of the last run.
+## Navigating a session
 
-### Where it shows: beside the chat
+The pipeline strip models the loop as eight stages in execution order:
 
-Advanced does not replace your chat. The chat and the message box stay, so you can keep talking to the agent while you look inside:
-
-- The **loop strip** (the boxes, the dot and the timeline) sits above the chat.
-- The **inspector** (the list of frames and their details) takes the place of the side panel on the right. In a terminal narrower than 120 columns, it sits above the message box instead. In a narrow desktop window, it slides in from the right.
-- When the run is paused, the **pause band** with its actions sits just above the message box.
-
-To see more at once, press `z` to *zoom*: the same pieces fill the whole screen or window. Press `z` or `Esc` to go back to the chat. In the desktop app, the `⤢` button does the same.
-
-**Where your keys go.** The message box keeps your keys, so typing works as usual. Press `Ctrl+X` to move the keys to the inspector: then the arrow keys and the other keys in the table below work there. Press `Esc` (or `Ctrl+X` again) to give the keys back to the message box. In the desktop app, clicking in the inspector also moves the keys there.
-
-## Move through a session
-
-The top of the view is a diagram of the agent loop: eight boxes in one row, joined by arrows. It has these boxes:
-
-| Box | What it shows |
+| Stage | What it captures |
 |---|---|
-| **You** | Your message, and anything you changed while the run was paused |
-| **Hooks** | Your hook commands: what each one got as input, what it printed, how long it took and what it decided |
-| **Context** | What is sent to the model: trimming, compaction, handoffs, changes to the tool list, prompt-cache breaks |
-| **Model** | The exact request (system prompt, messages, tools), the thinking, the reply and the tokens it used |
-| **Tools** | Each tool call: the arguments, the permission rule, your approval, the result the model saw, and the diff of an edit |
-| **Guards** | The harness stepping in: loop and stagnation guards, nudges, the budget, repaired calls, the model ladder |
-| **Finish** | The finish gate: the claims ledger, checks, the `verify` command, the reviewer, `Stop` hooks |
-| **Answer** | The result, or why the run stopped |
+| **You** | Your prompts, mid-run steering messages, and any live overrides you made while paused |
+| **Hooks** | Shell and plugin hooks: inputs, stdout/stderr, duration, and whether they blocked or added context |
+| **Context** | Trimming, compaction, handoff rollovers, tool-list changes, and prompt-cache breaks |
+| **Model** | Full request payload (system prompt, messages, tools), thinking text, raw reply, and token usage |
+| **Tools** | Tool invocations, arguments, policy/permission decisions, approval answers, results, and edit diffs |
+| **Guards** | Harness interventions: loop/cycle blocks, stagnation nudges, budget warnings, argument repairs, and recovery-ladder switches |
+| **Finish** | The finish gate: claims ledger checks, `verify` runs, independent reviewer verdicts, and `Stop` hooks |
+| **Answer** | Final response or stop reason |
 
-A *frame* is one thing that happened, for example one tool call or one model reply. The box of the current frame lights up.
+Each event is a **frame** (one model request, one tool call, one edit diff, etc.). As the run executes, the active stage lights up and a dot moves along the rail beneath the boxes:
 
-Under the boxes there is a rail with a dot. The dot moves to the current box as the run goes on. It passes through every box the run visited, even when frames come quickly. The arrows of the last move light up:
+- Forward transitions (like **Model → Tools**) highlight the rail and arrows between those stages.
+- Looping back for the next turn lights up the curved return arc to **Model**—originating from **Tools** on a clean turn, or from **Guards** whenever a guard stepped in. (In the terminal, this renders as `●` and `╰─◀───╯ ↺ next step`; inline mode renders the arrows without animation.)
 
-- A move forward (for example **Model** to **Tools**) lights the arrows and the rail between the two boxes.
-- The curved line back to **Model** is the loop: the next step. In a normal step it starts at **Tools**, because the run goes from the tools straight to the next model call. It starts at **Guards** only when a guard stepped in during that step (a nudge, a loop guard, a repaired call). It lights up when the run goes back to **Model**, and the dot travels along it.
+Below the diagram sits the **session timeline**, segmented by chat turn. Warnings (guards, rejected finishes) appear in yellow; errors (failed or denied tool calls) appear in red. Click anywhere on the timeline to jump straight there.
 
-In the terminal the dot is `●`, and the loop is the line `╰─◀───╯ ↺ next step` under the boxes. The inline terminal (without full screen) shows the arrows and the loop, but the dot does not move.
+### Inspector shortcuts
 
-Under the diagram is a **timeline** of the whole session. Each chat is one part of it. Colours mark what went wrong: yellow for a warning (a guard, a rejected finish), red for an error (a failed call, a denied action). Click the timeline to jump there.
+Focus the inspector with `Ctrl+X` (or zoom with `z`):
 
-The inspector has two parts: the list of frames, and the **details** of the current frame.
-
-**Keys in the inspector** (press `Ctrl+X` first, or zoom with `z`):
-
-| Key | What it does |
+| Key | Action |
 |---|---|
-| `←` `→` | One frame back or forward (`→` after the newest frame goes back to following, or to the **Waiting** row) |
-| `[` `]` | One step back or forward (a step is one model call and its tools) |
-| `PgUp` `PgDn` | The previous or next chat |
-| `Home` `End` | The first frame, or the newest one (and follow new frames again) |
-| `Tab` `Shift+Tab` | Choose a box |
-| `Enter` | Jump to the next time the chosen box ran |
-| `f` | Show only the chosen box (press again to show all) |
-| `Space` | Play: move forward one frame at a time |
-| `↑` `↓` | Scroll the details (`Shift` for 10 lines) |
-| `r` | Replay this chat with the harness as it is set now (see below) |
-| `F` | Fork: a new chat from exactly what the model saw at this step (see below) |
-| `o` | Open another session |
-| `z` | Zoom: the view fills the screen (press again to go back) |
-| `Esc` | Leave the zoom, or give the keys back to the message box |
-| `q` | Close the view |
+| `←` `→` | Previous / next frame (`→` past the newest frame resumes live follow, or jumps to the **Waiting** row) |
+| `[` `]` | Previous / next loop step (one model call + its tool batch) |
+| `PgUp` `PgDn` | Previous / next chat turn |
+| `Home` `End` | First frame / newest frame (re-enables live follow) |
+| `Tab` `Shift+Tab` | Highlight a stage in the pipeline strip |
+| `Enter` | Jump to the next frame for the highlighted stage |
+| `f` | Filter the frame list to the highlighted stage (press again to clear) |
+| `Space` | Play / pause stepping forward through frames |
+| `↑` `↓` | Scroll the detail pane (`Shift` scrolls 10 lines) |
+| `r` | Replay the current chat offline against your current harness settings |
+| `F` | Fork a new chat from the exact context the model saw at this step |
+| `o` | Open another saved session |
+| `z` | Toggle full-screen zoom |
+| `Esc` | Exit zoom, or return keyboard focus to the input box |
+| `q` | Close Advanced mode |
 
-With the mouse, you can click a box, a frame or the timeline, and scroll the details with the wheel. The desktop app has the same keys, plus buttons for each move.
+Mouse clicks work on stages, frames, and the timeline, and scroll wheel scrolls the detail pane. Desktop provides matching buttons for every action.
 
-**Example.** A run ended with "finish rejected". Open `/advanced`, press `Ctrl+X`, choose the **Finish** box with `Tab`, and press `Enter`. The details show the rejection and its reason, for example "the record does not support your summary: no test command ran". Press `[` to go back one step and see what the model did just before.
+**Example:** Suppose a run hits `"finish rejected"`. Open `/advanced`, press `Ctrl+X`, `Tab` to **Finish**, and hit `Enter` to jump straight to the rejection and read the exact reason (e.g., *"the record does not support your summary: no test command ran"*). Hit `[` to step back one turn and see what the model actually ran.
 
-**Limits and common problems.**
+**Good to know:**
+- Live follow pauses as soon as you step backward; press `End` to snap back to live updates.
+- Subagent events appear inline prefixed with the subagent's name (for example `explore: Call read_file`).
+- Older traces recorded without full tracing won't include exact requests, thinking text, or diffs—the detail pane notes `"not recorded"`.
 
-- While a run is going, the view follows the newest frame. When you step back, it stops following. Press `End` to follow again.
-- Frames of a subagent show in the list with its name ("explore: Call read_file").
-- A session recorded before this feature (or without full recording) has no exact requests, thinking or diffs. The details then say "not recorded".
+## Breakpoints: pause and edit mid-run
 
-## Pause the run and change the next step
+You can set breakpoints on three stages to inspect and rewrite what is about to happen before the harness executes it—handy for testing a prompt hint, fixing a bad shell flag, editing a tool result, or toggling a guard without restarting or changing code.
 
-**What it is.** A *pause* on a box stops the run before that box does its work. While it waits, you can look at what is about to happen and change it.
+Breakpoints work like a source debugger: a stage breakpoint stops **before** the call runs, and `n` (**Step**) stops at the very next pause point, including **after** a reply or tool execution.
 
-**Why you would use it.** To test an idea without editing code: give the model a hint, fix a wrong argument, change what a tool returned, or switch a guard off and see what the model does then.
-
-You can put a pause on three boxes. It works like a debugger: a pause stops the run *before* each call, and `n` (**Step**) goes to the very next point.
-
-| Box | Where a pause stops the run | Where `n` (Step) also stops |
+| Stage | Breakpoint stops at | `n` (Step) also stops at |
 |---|---|---|
-| **Model** | Before each model call | After the model's reply |
-| **Tools** | Before each tool call runs | After the tool ran |
-| **Finish** | When the model calls `finish` | |
+| **Model** | Before each model request | After the model's reply |
+| **Tools** | Before each tool call executes | After the tool returns (before the model sees the result) |
+| **Finish** | When the model calls `finish` | — |
 
-**How to use it.**
+### How to use breakpoints
 
-1. Open `/advanced` and press `Ctrl+X` to move the keys to the inspector.
-2. Choose a box with `Tab`, then press `b`. Press `b` again to pause only **once**, and a third time to remove the pause. In the desktop app, click the small `⏸` button on the box.
-3. Press `.` to pause at the next point, whatever box it is in. Press `u` to choose whether pauses also stop subagents (on by default).
-4. Press `Esc` to give the keys back to the message box, and send your message. The view stays open beside the chat.
-5. When the run reaches the box, it stops. The view opens if it was closed, the box turns yellow, and the **Waiting** row at the end of the list is selected. Its details show what is about to happen, with your changes in: the next request, the reply, the call's arguments, the result, or the finish summary.
-6. Change what you want, then press `c` (or `Enter`) to continue to the next pause you set, or `n` to stop at the very next point.
+1. Open `/advanced` and press `Ctrl+X` to focus the inspector.
+2. `Tab` to **Model**, **Tools**, or **Finish**, then press `b` to cycle the breakpoint: **every time → once → off**. (On desktop, click the `⏸` button on the stage.)
+   - Press `.` to break at the very next pause point on any stage.
+   - Press `u` to toggle whether breakpoints also pause subagents (on by default).
+3. Press `Esc` to return to the input box and send your prompt.
+4. When the loop hits a breakpoint, the stage turns yellow, the view opens automatically if it was closed, and the **Waiting** row at the bottom of the frame list previews what is about to happen—updated live as you make edits.
+5. Apply any changes, then press `c` (or `Enter`) to continue to the next breakpoint, or `n` to step to the very next point.
 
-While the run is paused and the message box is **empty**, the action keys work straight from the message box: `c`, `n`, `e` and the others in the table below, and `Enter` continues. When you have typed something, the keys type as usual (the band then says "clear the input to use the keys"). A message you send while paused waits until the run goes on, like any message you send during a run.
+While paused, if the input box is **empty**, all pause-bar keys work directly without needing `Ctrl+X`, and `Enter` continues. If you start typing a message, keys type normally and your message queues for when the run resumes.
 
-The pause band above the message box shows only the actions that work at this point. The terminal and the desktop app show the same list. In the desktop app each action is a button with its key on it.
+### Actions while paused
 
-| Key | Action | Where |
+The pause bar above the input shows only actions valid at the current stop (identical in terminal and desktop):
+
+| Key | Action | Available at |
 |---|---|---|
-| `c` | **Continue** to the next pause you set | Everywhere |
-| `n` | **Step**: go on and stop at the very next point | Everywhere |
-| `e` | Edit: **Add note**, **Edit reply**, **Edit arguments**, **Edit result** or **Reject…** | Everywhere |
-| `s` | **Skip** the call (the model is told it was skipped) | Before a tool call |
-| `d` | **Deny…** the call, with a reason the model reads | Before a tool call |
-| `a` | **Accept** the finish now, without the checks | At a finish |
-| `p` | **More…**: the step limit, a guard on or off, the tools for this model call, or the tool calls of a reply | Everywhere |
-| `x` | **Discard** your changes at this pause | When you changed something |
-| `Ctrl+C` | **Stop run** | Everywhere |
+| `c` | **Continue** until the next breakpoint | Any pause |
+| `n` | **Step** to the very next pause point | Any pause |
+| `e` | Primary edit: **Add note**, **Edit reply**, **Edit arguments**, **Edit result**, or **Reject…** | Any pause |
+| `s` | **Skip** the tool call (tells the model it was skipped) | Before a tool call |
+| `d` | **Deny…** the tool call with a reason sent to the model | Before a tool call |
+| `a` | **Accept** the finish immediately, bypassing remaining checks | At `finish` |
+| `p` | **More…** — change `maxSteps`, toggle any guard on/off, restrict tools for this call (at Model), or edit tool calls JSON (at Reply) | Any pause |
+| `x` | **Discard** pending edits at this pause | When modified |
+| `Ctrl+C` | **Stop run** | Any pause |
 
-**What `e` changes, by where the run stopped:**
+What `e` edits depends on where you're stopped:
+- **Before Model:** injects a user note right before the request.
+- **After Reply:** edits the assistant's reply text.
+- **Before Tool:** edits the JSON arguments passed to the tool.
+- **After Tool:** edits the output string before it enters the model's context.
+- **At Finish:** rejects the finish with custom feedback so the model keeps working.
 
-| Where | `e` changes |
-|---|---|
-| Before a model call | A note added before the call (the model reads it as a message from you) |
-| After a model reply | The reply text |
-| Before a tool call | The arguments (as JSON) |
-| After a tool call | The result the model will see |
-| At a finish | A reason to reject it (the model must fix it and finish again) |
-
-In the terminal, longer text (arguments, a reply, a result) opens in an editor inside Amness: `Enter` adds a line, `Ctrl+S` saves, `Esc` cancels. A note or a reason opens in a one-line box. In the desktop app, an editor window opens: `⌘+Enter` (`Ctrl+Enter`) saves. Your changes show in the band ("your changes: arguments edited") and in the **Waiting** row's details before you continue.
+In the terminal, short fields (notes, rejection reasons) use a single-line prompt; multi-line fields (JSON args, replies, results) open an in-app editor (`Enter` adds a newline, `Ctrl+S` saves, `Esc` cancels). On desktop, an editor modal opens (`⌘+Enter` / `Ctrl+Enter` saves).
 
 <p align="center"><img src="images/advanced-terminal.png" alt="The full-screen terminal with Advanced open beside the chat: the boxes with the dot on Tools above the chat, the run paused before sh with the arguments edited to npm test, the actions above the message box, and the inspector on the right with the Waiting row" width="900"></p>
 
-**Example.** The agent is about to run `npm test -- --watch`, which never ends. Put a pause on **Tools**. When the run stops before the `sh` call, press `e`, change the arguments to `{"cmd": "npm test"}` and press `Ctrl+S`. Press `c`. The command runs without `--watch`, and the frame list shows "You changed: edited the arguments".
+**Example:** The agent tries to run `npm test -- --watch`, which would hang. With a breakpoint on **Tools**, press `e` before `sh` executes, change the JSON to `{"cmd": "npm test"}`, save with `Ctrl+S`, and press `c`. The command runs cleanly, and the trace records `You changed: edited the arguments`.
 
-**Limits and common problems.**
+### Caveats & limits
 
-- Safety stays on. Changed arguments go through the same permission rules, hooks and approvals as the model's own. A change that does not match the tool's schema is refused with the reason.
-- While the run waits, `/advanced`, `q` and the `✕` button do not close the view, and you cannot open another session or a replay in it. Continue (`c`) or stop the run (`Ctrl+C`, or **Stop run**) first.
-- While the run waits, `Esc` in the message box does not stop the run, as it does during a normal run. This way a stray `Esc` cannot end a run you paused on purpose. Use `Ctrl+C` to stop it.
-- You can still move back through the frames while the run waits. Press `End`, or `→` after the newest frame, to come back to the **Waiting** row.
-- A guard you switch off stays off for the rest of the session's agent, until the agent is rebuilt (for example by `/model` or a settings change).
-- Subagents pause too. The view says which one ("subagent explore: before read_file runs"). Several subagents run at the same time, so their pauses wait in line: you answer one, then the next appears.
-- Pauses work in the terminal and the desktop app. `amness run`, `amness acp` and `amness serve` never pause.
-- Every change is written to the trace as an `override` event, so you can see later what you changed.
-- Status: **tested** with automated tests in both front ends and with checks in the real desktop window, using scripted models. The pause points in the harness were tried once on a real task before this version of the view (`gpt-6-luna`, a one-file bug fix, 7 model calls, about $0.0004). The new view has **not been tried on a real model yet**.
+- **Permissions still apply.** Edited tool arguments still go through hooks, schema validation, permission rules, the safety floor, and approval prompts. Invalid arguments are rejected with the validation error.
+- **Closing while paused:** `/advanced`, `q`, and `✕` won't close the view while a run is waiting—continue (`c`) or stop (`Ctrl+C`) first. Likewise, pressing `Esc` in the input box won't abort a paused run, so a stray `Esc` doesn't kill your debugging session.
+- **Scrubbing while paused:** You can inspect earlier frames freely while paused; press `End` (or `→` past the latest frame) to jump back to the **Waiting** row.
+- **Guard toggles:** Switching a guard off via `p` persists for the current agent instance until the agent is rebuilt (e.g., via `/model` or a settings change).
+- **Subagents:** Parallel subagents queue their breakpoints one at a time and label which subagent is waiting (`subagent explore: before read_file runs`).
+- **Scope:** Breakpoints are interactive-only (terminal and desktop). Headless `amness run`, `amness acp`, and `amness serve` never pause.
+- **Audit trail:** Every live intervention is logged in the trace as an `override` event.
+- **Maturity:** Covered by automated tests across both front ends and real desktop-window checks using scripted models. The harness pause hooks were exercised once on a live task (`gpt-6-luna`, 7 model calls); the latest side-by-side UI hasn't yet been battle-tested on a full live session.
 
-## Replay a chat with your current settings
+## Replaying a chat offline
 
-**What it is.** Press `r` on any frame of a chat. Amness feeds that chat's recorded model replies and tool results back through the harness as it is set now: your guards, step limit and other `/harness` settings. No model is called and nothing runs.
+Press `r` (or click **Replay chat** on desktop) on any frame to feed that chat's recorded model replies and tool results back through your *current* harness configuration (guards, `maxSteps`, `/harness` settings)—with zero model calls and zero tool execution.
 
-**Why you would use it.** To see what a settings change would do on a real session, for free. For example, switch a guard off with `/harness off loop`, then replay the chat where it stepped in.
+The replay opens with a **Replay report** frame listing every divergence, such as `- recorded only: loop · cycle of 2 calls` (fired originally, not now) or `+ replay only: nudge` (would fire now). If nothing changed, it reports `"same as recorded"`.
 
-**How to use it.**
+**Limits:**
+- Requires a recorded chat run (sessions captured without recording can't be replayed).
+- Because the model isn't re-queried, once a replay diverges from the original run, later steps are indicative only—the real model would have reacted differently.
+- Replay evaluates the core harness loop and guard settings, not project-side checks (`verify`, reviewer, claims ledger).
 
-1. Open `/advanced` and move to a frame of the chat.
-2. Press `r` (in the desktop app, **Replay chat**).
-3. The view opens on the replay. Its first frame, **Replay report**, lists what the current harness did differently, for example `- recorded only: loop · cycle of 2 calls` (it happened then, not now) or `+ replay only: nudge` (it would happen now). The title says "same as recorded" when nothing changed.
+## Forking from any step
 
-**Limits and common problems.**
+Press `F` (or click **Fork here** on desktop) on a frame to open a new chat seeded with the exact context the model saw in the nearest recorded request at or before that frame—system prompt, messages, and tool results verbatim. The new chat is titled `Fork of … at step N`, ready for a different instruction, a different `/model`, or tweaked settings.
 
-- A replay needs the recorded run of the chat. Chats saved without recording (an unsaved session, before full recording was on) cannot be replayed.
-- After the first difference, the model would have seen something else, so its recorded replies no longer fit. Later lines are only an indication.
-- The replay runs the bare loop with your guard settings. Checks that need the project (the `verify` command, the reviewer, the claims ledger) are not repeated, and their lines are left out of the comparison.
+**Limits:**
+- **Files on disk are not reverted.** Forking rewinds conversation state only; use `/undo` or `git` first if you want the workspace to match that earlier point too.
+- Requires full recording to have been active at that step, and cannot run while an agent turn is actively executing.
 
-## Fork a new chat from any step
+## Trace recording & disk limits
 
-**What it is.** Press `F` on a frame. Amness starts a new chat whose conversation is exactly what the model saw in the nearest recorded request at or before that frame: the system prompt, every message and tool result.
+Every session writes a JSONL trace to `.amness/traces/<session-id>.jsonl`.
 
-**Why you would use it.** To try another path from the middle of a run: a different instruction, another model (`/model`), or other settings, without starting from the beginning.
+**Full recording** adds deduplicated model requests (system prompt and tool specs stored once as hashed `blob` entries; each subsequent request records only the message delta), thinking text, edit diffs + prior file contents, and full hook runs:
 
-**How to use it.**
-
-1. Open `/advanced` and move to the step you want to start from.
-2. Press `F` (in the desktop app, **Fork here**). The view closes and a new chat opens, named "Fork of … at step N".
-3. Type a message to go on, for example `continue`, or a new instruction.
-
-**Limits and common problems.**
-
-- Your files are **not** put back. The fork starts from the conversation of that step, but the files are as they are now. Use `/undo` or git first if the model should see the files as they were.
-- It needs a recorded request, so full recording must have been on at that step. The view says so when it was not.
-- You cannot fork while a run is going. Stop it or wait for the end.
-
-## Choose how much is recorded
-
-Each session writes a trace file: `.amness/traces/<session id>.jsonl` in your project. The Advanced view reads it.
-
-**Full recording** adds what the details need: each model request (the system prompt and tool list are written once, and each request stores only what changed since the one before), the thinking text, the diff and old content of every edit, and every hook run in full.
-
-- Full recording is **always on while the Advanced view is open**, and while a pause is set.
-- To record everything even when the view is closed, turn on **Full recording** in `/settings` (group *Advanced*), or type:
-
-  ```
+- Automatically active whenever Advanced mode is open or any breakpoint is set.
+- Keep it on permanently via `/settings` (*Advanced → Full recording*) or:
+  ```text
   /set fullTrace on
   ```
 
-Traces of a project are kept under a **size limit**: 200 MB by default. When a new session starts and the folder is over the limit, Amness removes the oldest traces first. It never removes the session you are in. To change the limit, use **Trace storage limit** in `/settings`, or type:
+By default, Amness keeps each project's trace folder under **200 MB**, pruning the oldest trace files when a new session starts (never deleting the active session). Change the cap in `/settings` or with:
 
-```
+```text
 /set traceLimitMb 500
 ```
 
-`0` means no limit.
+Set `0` for no limit.
 
-**Limits and common problems.**
+**Measured overhead:** Across 84 recorded sessions of this repo (696 model requests), replayed offline with and without full recording, traces grew from 11.1 MB to 18.1 MB (**1.6×**, ~10 KB per request). Deduplication cut request storage from 21.1 MB down to 8.3 MB. (Offline replay doesn't generate thinking text or diffs, so sessions with heavy reasoning models will be larger. Measure your own traces with `node scripts/trace-size.ts .amness/traces/*.jsonl`.) Secrets are always masked before writing, and very large fields are truncated (e.g., request messages at 60k chars).
 
-- With full recording, a trace is larger. **Measured** on 84 recorded sessions of this project (696 model requests), replayed offline with and without full recording: 11.1 MB normal, 18.1 MB full, so **1.6 times larger**, about 10 KB more per request. Without the deduplication, the requests alone would take 21.1 MB instead of 8.3 MB. Thinking and diffs were not in this measurement (a replay cannot make them), so a session with a thinking model will be larger. Run it on your own traces: `node scripts/trace-size.ts .amness/traces/*.jsonl`.
-- Secrets are masked in the trace, as before (API keys, tokens, private keys).
-- Long texts are cut in the trace (for example a request message at 60,000 characters). The details then say "… more".
+## Library API
 
-## For library users
-
-The pause points are part of the harness. Pass `pause` to `createHarness` or `createCodeAgent`. It is called at each point with a `PausePoint` (`model`, `reply`, `tool`, `result` or `finish`). Return `undefined` to go on, or a `PauseEdit` with your changes. Each change is reported as an `override` event.
+Pause hooks are built straight into `createHarness` and `createCodeAgent`. Pass a `pause` callback receiving a `PausePoint` (`model`, `reply`, `tool`, `result`, or `finish`) and return `undefined` to continue or a `PauseEdit` to modify execution:
 
 ```ts
 const agent = createCodeAgent({
-  model, cwd: process.cwd(),
-  pause: (p) => (p.at === "tool" && p.name === "sh" && /--watch/.test(String(p.args.cmd)) ? { args: { ...p.args, cmd: String(p.args.cmd).replace(" --watch", "") } } : undefined),
+  model,
+  cwd: process.cwd(),
+  pause: (p) =>
+    p.at === "tool" && p.name === "sh" && /--watch/.test(String(p.args.cmd))
+      ? { args: { ...p.args, cmd: String(p.args.cmd).replace(" --watch", "") } }
+      : undefined,
 });
 ```
 
-The trace helpers are exported too: `readTraceLines(file)`, `readRequests(lines)` (rebuilds each request exactly) and `pruneTraces(dir, maxBytes, keep)`.
+Trace helpers are exported from `src/index.ts` as well: `readTraceLines(file)`, `readRequests(lines)`, and `pruneTraces(dir, maxBytes, keep)`.
 
 ## Next steps
 
-- [Using the chat](usage.md): all slash commands and keys
-- [Features in depth](features.md): hooks, guards, tracing and replay
-- [The agent loop](agent-loop.md): what each guard does and why
-- [Use it as a library](library.md): build your own harness
+- [Using the chat](usage.md) — slash commands, modes, and shortcuts
+- [Features in depth](features.md) — hooks, guards, tracing, and CLI replay
+- [The agent loop](agent-loop.md) — what every guard checks and when
+- [Use it as a library](library.md) — wiring `createHarness` and `createCodeAgent` in code
