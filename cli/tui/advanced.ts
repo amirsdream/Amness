@@ -4,9 +4,11 @@
 import { GUARD_NAMES, type Guard, type PauseEdit, type PausePoint, type TraceLine } from "../../src/index.ts";
 import type { App } from "./app.ts";
 import type { Key } from "./keys.ts";
-import { BOXES, Lifecycle, PAUSABLE, boxLabel, boxOfPause, seek, type Box, type Frame } from "./lifecycle.ts";
+import { BOXES, Lifecycle, PAUSABLE, boxLabel, boxOfPause, seek, type Box, type Frame, type Section } from "./lifecycle.ts";
 
 export type PauseMode = "always" | "once";
+/** The points a box pause stops at; the points after (a reply, a result) are reached with "n" (step). */
+const BEFORE = new Set<PausePoint["at"]>(["model", "tool", "finish"]);
 
 /** Pauses by box, and the pause the run is waiting at (if any). Kept by the App, so pauses stay set while the view is closed. */
 export class PauseBook {
@@ -15,9 +17,12 @@ export class PauseBook {
   /** pauses also stop subagents (on by default; "u" in the view) */ subagents = true;
   waiting?: { point: PausePoint; box: Box; edit: PauseEdit; since: number; resolve: (e?: PauseEdit) => void };
   get any() { return this.next || this.boxes.size > 0; }
-  /** Does the run stop at this point? A "once" pause is used up by it. */
+  /**
+   * Does the run stop at this point? Like a debugger: a pause on a box stops before its point (a model call, a tool call, a finish), and "next" stops at the
+   * very next point of any kind, including after a reply or a tool ran. A "once" pause is used up by it.
+   */
   take(p: PausePoint): boolean {
-    const box = boxOfPause(p.at), mode = this.boxes.get(box);
+    const box = boxOfPause(p.at), mode = BEFORE.has(p.at) ? this.boxes.get(box) : undefined;
     if (!this.next && !mode) return false;
     this.next = false; if (mode === "once") this.boxes.delete(box);
     return true;
@@ -40,7 +45,10 @@ export class PauseBook {
 export type Source = { live: true; title: string } | { live: false; title: string; file?: string };
 
 export class AdvancedView {
-  lc: Lifecycle; cur = 0; follow = true; focus: Box = "model"; filter?: Box; scroll = 0; playing = false; source: Source;
+  lc: Lifecycle; cur = 0; follow = true; /** on the waiting row (while the run waits): End or → past the newest frame */ atWait = true; focus: Box = "model"; filter?: Box; scroll = 0; playing = false; source: Source;
+  /** The marker that moves between the boxes in the terminal (column, and when it set off from where): drawn by cli/tui/advancedview.ts. */
+  runner?: { at: number; box: string; from: number; hops: string[]; t0: number; ms: number };
+  /** the marker is moving until then: the full-screen UI draws again until it arrives */ animUntil = 0;
   private timer?: ReturnType<typeof setInterval>;
   constructor(lines: TraceLine[], source: Source) { this.lc = new Lifecycle(lines); this.source = source; this.cur = this.last(); }
   get live() { return this.source.live; }
@@ -50,15 +58,15 @@ export class AdvancedView {
   add(l: TraceLine) { const n = this.lc.frames.length; this.lc.add(l); if (this.follow && this.lc.frames.length > n) { this.cur = this.last(); this.scroll = 0; } }
   private ok = (f: Frame) => !this.filter || f.box === this.filter;
   last() { for (let i = this.lc.frames.length - 1; i >= 0; i--) if (this.ok(this.lc.frames[i])) return i; return Math.max(0, this.lc.frames.length - 1); }
-  go(i: number | undefined) { if (i === undefined) return; this.cur = Math.max(0, Math.min(i, this.lc.frames.length - 1)); this.scroll = 0; this.follow = this.live && this.cur >= this.last(); }
+  go(i: number | undefined) { if (i === undefined) return; this.atWait = false; this.cur = Math.max(0, Math.min(i, this.lc.frames.length - 1)); this.scroll = 0; this.follow = this.live && this.cur >= this.last(); }
   /** One frame back or forward (within the filter). */
-  move(d: 1 | -1) { this.go(seek(this.frames, this.cur, d, this.ok)); }
+  move(d: 1 | -1) { const i = seek(this.frames, this.cur, d, this.ok); if (i === undefined && d === 1) this.end(); else this.go(i); }
   /** To the first frame of the next or previous loop step. */
   step(d: 1 | -1) { const f = this.frame; if (!f) return; const i = seek(this.frames, this.cur, d, (x) => this.ok(x) && (x.step !== f.step || x.chat !== f.chat)); if (i === undefined) return; if (d === -1) { const s = this.frames[i]; let j = i; while (j > 0 && this.frames[j - 1].step === s.step && this.frames[j - 1].chat === s.chat) j--; this.go(j); } else this.go(i); }
   /** To the first frame of the next or previous chat. */
   chat(d: 1 | -1) { const c = this.frame?.chat ?? 0, ch = this.lc.chats.find((x) => x.n === c + d); if (ch) this.go(ch.first); else if (d === -1) this.go(0); else this.go(this.last()); }
   home() { this.go(seek(this.frames, -1, 1, this.ok) ?? 0); }
-  end() { this.go(this.last()); this.follow = this.live; }
+  end() { this.go(this.last()); this.follow = this.live; this.atWait = true; }
   /** The next time a box ran, after the current frame (from the start again at the end). */
   jumpBox(b: Box) { this.focus = b; this.go(seek(this.frames, this.cur, 1, (f) => f.box === b) ?? seek(this.frames, -1, 1, (f) => f.box === b)); }
   /** Frames per box in the current chat (the numbers on the boxes). */
@@ -152,12 +160,69 @@ export function pauseOp(book: PauseBook, o: PauseOp): string | undefined {
 /** The tool calls of a reply, as the JSON you edit. */
 export const callsJson = (p: Extract<PausePoint, { at: "reply" }>, e: PauseEdit) => JSON.stringify((e.calls ?? p.calls).map((c) => ({ id: c.id, name: c.name, args: (() => { try { return JSON.parse(c.args); } catch { return c.args; } })() })), null, 2);
 
+/** The details of the point the run waits at: what is about to happen, with your changes in. Shown as the "waiting" row's details in both front ends. */
+export function pendingSections(p: PausePoint, e: PauseEdit): Section[] {
+  const json = (v: unknown) => JSON.stringify(v, null, 2) ?? "";
+  switch (p.at) {
+    case "model": {
+      const tools = e.tools ?? p.tools, tail = p.messages.filter((m) => m.role !== "system").slice(-3);
+      return [
+        { title: `Next request · step ${p.step + 1} of at most ${e.maxSteps ?? p.max}`, body: `${p.messages.length} messages · ${tools.length} tools${e.tools ? " (limited by you)" : ""}` },
+        ...(e.note ? [{ title: "Your note (sent before this call)", body: e.note, kind: "md" as const }] : []),
+        { title: `Last ${tail.length} message${tail.length === 1 ? "" : "s"}`, body: tail.map((m) => `── ${m.role}${m.tool_calls?.length ? ` · calls ${m.tool_calls.map((c) => c.function.name).join(", ")}` : ""}\n${m.content ?? ""}`).join("\n\n") },
+        { title: "Tools sent", body: tools.join(", ") || "none" },
+      ];
+    }
+    case "reply": return [{ title: e.content !== undefined ? "Reply text (edited)" : "Reply text", body: (e.content !== undefined ? e.content : p.content) || "(no text)", kind: "md" }, { title: e.calls ? "Tool calls (edited)" : "Tool calls", body: callsJson(p, e), kind: "json" }];
+    case "tool": return [{ title: `${p.name} arguments${e.args ? " (edited)" : ""}`, body: json(e.args ?? p.args), kind: "json" }];
+    case "result": return [{ title: `${p.name} result${e.result !== undefined ? " (edited)" : ""}, as the model will see it`, body: e.result ?? p.result }, { title: "Arguments", body: json(p.args), kind: "json" }];
+    case "finish": return [{ title: "Summary", body: p.summary || "(empty)", kind: "md" }, ...(e.reject ? [{ title: "Your rejection (the model must fix this)", body: e.reject }] : [])];
+  }
+}
+
+/** One thing you can do at a pause. Both front ends show this list: the terminal as keys, the desktop as buttons with the same keys. */
+export type PauseAction = { key: string; label: string; act: "continue" | "next" | "edit" | "skip" | "deny" | "accept" | "more" | "discard" | "stop"; tip: string; tone?: "primary" | "danger" };
+const EDIT_LABEL: Record<PausePoint["at"], string> = { model: "Add note", reply: "Edit reply", tool: "Edit arguments", result: "Edit result", finish: "Reject…" };
+export function pauseActions(p: PausePoint, e: PauseEdit): PauseAction[] {
+  const more = p.at === "model" ? "step limit, guards, tools for this call" : p.at === "reply" ? "step limit, guards, the tool calls" : "step limit, guards";
+  const out: PauseAction[] = [
+    { key: "c", label: "Continue", act: "continue", tip: "go on to the next pause you set", tone: "primary" },
+    { key: "n", label: "Step", act: "next", tip: "go on and stop at the very next point" },
+    { key: "e", label: EDIT_LABEL[p.at], act: "edit", tip: editTarget(p, e).label },
+  ];
+  if (p.at === "tool") out.push({ key: "s", label: "Skip", act: "skip", tip: "do not run the call; the model is told it was skipped" }, { key: "d", label: "Deny…", act: "deny", tip: "refuse the call with a reason the model reads", tone: "danger" });
+  if (p.at === "finish") out.push({ key: "a", label: "Accept", act: "accept", tip: "accept the finish now, without the checks" });
+  out.push({ key: "p", label: "More…", act: "more", tip: more });
+  if (Object.keys(e).length) out.push({ key: "x", label: "Discard", act: "discard", tip: "throw away your changes at this pause" });
+  out.push({ key: "^C", label: "Stop run", act: "stop", tip: "interrupt the run", tone: "danger" });
+  return out;
+}
+
+/** Do one pause action (from a key in the terminal or a button in the desktop). Dialogs it opens are the App's, so both front ends show them. */
+export async function runPauseAction(app: App, act: PauseAction["act"]): Promise<void> {
+  const book = app.pauses; if (!book.waiting) return;
+  const say = (err: string | undefined, ok: string) => app.toast(err ?? ok, err ? "warn" : "info");
+  switch (act) {
+    case "continue": book.release(); break;
+    case "next": book.release({ next: true }); break;
+    case "skip": say(pauseOp(book, { op: "skip" }), "skipped"); break;
+    case "accept": say(pauseOp(book, { op: "accept" }), "accepted without the checks"); break;
+    case "discard": pauseOp(book, { op: "discard" }); app.toast("changes discarded"); break;
+    case "stop": app.interrupt(); break;
+    case "deny": { const why = await app.askText("Deny this call: why? (the model reads this)"); if (why !== undefined && book.waiting) say(pauseOp(book, { op: "deny", why }), "denied"); break; }
+    case "edit": await editMain(app); break;
+    case "more": await editParams(app); break;
+  }
+  app.render();
+}
+
 // ------------------------------------------------------------------------------------------------------------------ keys (terminal)
 /** Keys of the Advanced view in the terminal. Returns false for a key it does not use (it then does nothing: the view owns the keyboard while open). */
 export function advancedKey(app: App, v: AdvancedView, k: Key): boolean {
-  const book = app.pauses, w = book.waiting, ch = k.name === "char" && !k.ctrl && !k.alt ? k.text ?? "" : "";
-  const say = (m: string | undefined, ok = "") => { if (m) app.toast(m, "warn"); else if (ok) app.toast(ok, "info"); };
-  if (k.name === "escape" || (ch === "q" && !w)) { app.closeAdvanced(); return true; }
+  const book = app.pauses, w = v.live ? book.waiting : undefined, ch = k.name === "char" && !k.ctrl && !k.alt ? k.text ?? "" : "";
+  const action = w && ch ? pauseActions(w.point, w.edit).find((a) => a.key === ch) : undefined;
+  if (action) { void runPauseAction(app, action.act); return true; }
+  if (k.name === "escape" || ch === "q") { app.closeAdvanced(); return true; }
   if (k.name === "left") { v.move(-1); v.stopPlay(); } else if (k.name === "right") { v.move(1); v.stopPlay(); }
   else if (ch === "[") v.step(-1); else if (ch === "]") v.step(1);
   else if (k.name === "pageup") v.chat(-1); else if (k.name === "pagedown") v.chat(1);
@@ -167,20 +232,12 @@ export function advancedKey(app: App, v: AdvancedView, k: Key): boolean {
   else if (k.name === "enter") v.jumpBox(v.focus);
   else if (ch === " ") v.togglePlay(() => app.render());
   else if (ch === "f") { v.filter = v.filter === v.focus ? undefined : v.focus; app.toast(v.filter ? `showing only ${boxLabel(v.filter)}` : "showing every box"); if (v.frame && v.filter && v.frame.box !== v.filter) v.jumpBox(v.filter); }
-  else if (ch === "b") { const m = book.cycle(v.focus); app.toast(m === undefined ? `${boxLabel(v.focus)} has no pause points: pauses work on ${Object.keys(PAUSABLE).map((b) => boxLabel(b as Box)).join(", ")}` : m === "off" ? `no pause on ${boxLabel(v.focus)}` : `pause on ${boxLabel(v.focus)} ${m === "once" ? "once" : "every time"}: ${PAUSABLE[v.focus]}`, m === undefined ? "warn" : "info"); }
-  else if (ch === ".") { book.next = !book.next; app.toast(book.next ? "pausing at the next pause point" : "no pause at the next point"); }
+  else if (ch === "b") { const m = book.cycle(v.focus); app.toast(m === undefined ? `${boxLabel(v.focus)} has no pause point: pause ${Object.keys(PAUSABLE).map((b) => boxLabel(b as Box)).join(", ")}` : m === "off" ? `no pause on ${boxLabel(v.focus)}` : `pause ${m === "once" ? "once" : "every time"} ${PAUSABLE[v.focus]}`, m === undefined ? "warn" : "info"); }
+  else if (ch === ".") { book.next = !book.next; app.toast(book.next ? "pausing at the next point" : "no pause at the next point"); }
   else if (ch === "u") { book.subagents = !book.subagents; app.toast(book.subagents ? "pauses also stop subagents" : "subagents no longer pause"); }
   else if (ch === "o") void app.openAdvancedPicker();
   else if (ch === "r") void app.replayChat();
   else if (ch === "F") app.forkHere();
-  else if (w && ch === "c") { book.release(); app.toast("going on"); }
-  else if (w && ch === "n") { book.release({ next: true }); app.toast("going on to the next pause point"); }
-  else if (w && ch === "s") say(pauseOp(book, { op: "skip" }), "skipped");
-  else if (w && ch === "d") void app.askText("Deny this call: why? (the model is told)").then((t) => { if (t !== undefined) say(pauseOp(book, { op: "deny", why: t }), "denied"); app.render(); });
-  else if (w && ch === "a") say(pauseOp(book, { op: "accept" }), "accepted without the checks");
-  else if (w && ch === "x") { pauseOp(book, { op: "discard" }); app.toast("changes discarded"); }
-  else if (w && ch === "e") void editMain(app);
-  else if (w && ch === "p") void editParams(app);
   else return false;
   app.render(); return true;
 }
@@ -188,59 +245,63 @@ export function advancedKey(app: App, v: AdvancedView, k: Key): boolean {
 export async function editMain(app: App) {
   const w = app.pauses.waiting; if (!w) return;
   const t = editTarget(w.point, w.edit);
-  const text = t.field === "reject" ? await app.askText(t.label, { initial: t.text }) : await app.editLongText(t.label, t.text);
+  const text = t.field === "reject" || t.field === "note" ? await app.askText(t.label, { initial: t.text }) : await app.editLongText(t.label, t.text, t.field === "args" ? "JSON object" : "", { inApp: true });
   if (text === undefined || !app.pauses.waiting) return;
-  const err = pauseOp(app.pauses, { op: "set", field: t.field, text }); app.toast(err ?? `${t.field} changed: c to go on`, err ? "warn" : "info"); app.render();
+  const err = pauseOp(app.pauses, { op: "set", field: t.field, text }); app.toast(err ?? `${({ note: "note", content: "reply", args: "arguments", result: "result", reject: "rejection" } as const)[t.field]} changed · c to continue`, err ? "warn" : "info"); app.render();
 }
 
 export async function editParams(app: App) {
   const w = app.pauses.waiting; if (!w) return;
   const p = w.point, items: { label: string; value: string; hint?: string }[] = [
-    { label: "Step limit", value: "steps", hint: "the most model calls in this run" },
+    { label: "Step limit", value: "steps", hint: p.at === "model" ? `now ${w.edit.maxSteps ?? p.max}` : "the most model calls in this run" },
     { label: "Guards", value: "guards", hint: "switch one off (or on again) from now on" },
-    ...(p.at === "model" ? [{ label: "Tools for this call", value: "tools", hint: "names, comma separated; empty = all" }] : []),
+    ...(p.at === "model" ? [{ label: "Tools for this call", value: "tools", hint: `${(w.edit.tools ?? p.tools).length} of ${p.tools.length}` }] : []),
     ...(p.at === "reply" ? [{ label: "Tool calls (JSON)", value: "calls", hint: "edit, add or remove calls" }] : []),
-    ...(p.at === "finish" ? [{ label: "Accept without the checks", value: "accept" }] : []),
-    { label: "Discard my changes here", value: "discard" },
   ];
   const what = await app.pick("Change at this pause", items); if (!what || !app.pauses.waiting) return app.render();
-  let err: string | undefined;
-  if (what === "steps") { const t = await app.askText(`Step limit (now ${p.at === "model" ? p.max : "unchanged"})`); if (t) err = pauseOp(app.pauses, { op: "steps", n: Number(t) }); }
+  let err: string | undefined, done = false;
+  if (what === "steps") { const t = await app.askText(`Step limit (more than ${p.step + 1})`); if (t) { err = pauseOp(app.pauses, { op: "steps", n: Number(t) }); done = true; } }
   else if (what === "guards") {
-    const g = await app.pick("Guard", GUARDS.map((x) => ({ label: x, value: x }))); if (g) { const on = await app.pick(`${g}`, [{ label: "Off from now on", value: false }, { label: "On again", value: true }]); if (on !== undefined) err = pauseOp(app.pauses, { op: "guard", guard: g, on }); }
-  } else if (what === "tools" && p.at === "model") { const t = await app.askText(`Tools for this call (of ${p.tools.length}: ${p.tools.slice(0, 12).join(", ")}${p.tools.length > 12 ? "…" : ""})`, { initial: w.edit.tools?.join(", ") ?? "" }); if (t !== undefined) err = pauseOp(app.pauses, { op: "tools", names: t.trim() ? t.split(/[\s,]+/).filter(Boolean) : null }); }
-  else if (what === "calls" && p.at === "reply") { const t = await app.editLongText("Tool calls (JSON list of { name, args })", callsJson(p, w.edit)); if (t !== undefined) err = pauseOp(app.pauses, { op: "calls", json: t }); }
-  else if (what === "accept") err = pauseOp(app.pauses, { op: "accept" });
-  else if (what === "discard") err = pauseOp(app.pauses, { op: "discard" });
-  app.toast(err ?? "changed: c to go on", err ? "warn" : "info"); app.render();
+    const g = await app.pick("Guard", GUARDS.map((x) => ({ label: x, value: x, hint: (w.edit.off ?? []).includes(x as Guard) ? "off at this pause" : "" })));
+    if (g) { const on = await app.pick(g, [{ label: "Off from now on", value: false }, { label: "On again", value: true }]); if (on !== undefined) { err = pauseOp(app.pauses, { op: "guard", guard: g, on }); done = true; } }
+  } else if (what === "tools" && p.at === "model") { const t = await app.askText(`Tools for this call, comma separated (empty = all ${p.tools.length})`, { initial: w.edit.tools?.join(", ") ?? "" }); if (t !== undefined) { err = pauseOp(app.pauses, { op: "tools", names: t.trim() ? t.split(/[\s,]+/).filter(Boolean) : null }); done = true; } }
+  else if (what === "calls" && p.at === "reply") { const t = await app.editLongText("Tool calls (JSON list of { name, args })", callsJson(p, w.edit), "JSON list", { inApp: true }); if (t !== undefined) { err = pauseOp(app.pauses, { op: "calls", json: t }); done = true; } }
+  if (done) app.toast(err ?? "changed · c to continue", err ? "warn" : "info");
+  app.render();
 }
 
-// ------------------------------------------------------------------------------------------------------------------ data for the desktop and the inline view
+// ------------------------------------------------------------------------------------------------------------------ data for both front ends
 export type AdvancedData = {
   title: string; live: boolean; follow: boolean; playing: boolean; filter?: Box; focus: Box;
-  boxes: { id: Box; label: string; glyph: string; help: string; count: number; pause?: PauseMode; pausable: boolean; active: boolean; from: boolean; paused: boolean }[];
-  cur: number; total: number; chat: number; chats: { n: number; title: string; first: number }[];
+  boxes: { id: Box; label: string; glyph: string; help: string; count: number; pause?: PauseMode; pausable: boolean; active: boolean; paused: boolean }[];
+  cur: number; total: number; chat: number; step: number; chats: { n: number; title: string; first: number }[];
   /** the whole session in at most 240 buckets: the worst tone in each, and the frame it starts at */ timeline: { at: number; tone: Frame["tone"]; chat: number; here: boolean }[];
   /** frames around the current one */ list: (Frame & { i: number })[];
-  detail: ReturnType<Lifecycle["detailOf"]>;
-  paused?: { box: Box; where: string; edit: string; changes: string; target: ReturnType<typeof editTarget>; at: PausePoint["at"]; calls?: string; tools?: string[]; max?: number; guards: string[] };
+  /** the move into the current box: from the box before it; `back` when it goes back along the loop (to Model for the next step) or to an earlier box */
+  flow: { from?: Box; to?: Box; back: boolean };
+  /** the details shown: the current frame's, or the pause's when you are on the waiting row */ detail: Section[];
+  /** the run waits here (live view only); `on`: the waiting row is the one selected */
+  paused?: { box: Box; where: string; edit: string; changes: string; at: PausePoint["at"]; actions: PauseAction[]; on: boolean };
   next: boolean; subagents: boolean;
 };
 const RANK = { plain: 0, ok: 1, you: 2, warn: 3, err: 4 } as const;
 export function advancedData(v: AdvancedView, book: PauseBook, o: { around?: number } = {}): AdvancedData {
-  const fr = v.frame, prev = fr ? seek(v.frames, v.cur, -1, (f) => f.box !== fr.box) : undefined, counts = v.counts(), n = v.frames.length, w = book.waiting;
+  const fr = v.frame, counts = v.counts(), n = v.frames.length, w = v.live ? book.waiting : undefined, on = !!w && v.atWait;
   const buckets = Math.min(240, n), timeline: AdvancedData["timeline"] = [];
   for (let b = 0; b < buckets; b++) {
     const a = Math.floor((b * n) / buckets), z = Math.max(a + 1, Math.floor(((b + 1) * n) / buckets)); let tone: Frame["tone"] = "plain";
     for (let i = a; i < z; i++) if (RANK[v.frames[i].tone] > RANK[tone]) tone = v.frames[i].tone;
-    timeline.push({ at: a, tone, chat: v.frames[a].chat, here: v.cur >= a && v.cur < z });
+    timeline.push({ at: a, tone, chat: v.frames[a].chat, here: !on && v.cur >= a && v.cur < z });
   }
   const around = o.around ?? 30, lo = Math.max(0, v.cur - around), list = v.frames.slice(lo, v.cur + around + 1).map((f, k) => ({ ...f, i: lo + k })).filter((f) => !v.filter || f.box === v.filter);
+  const order = (b?: Box) => BOXES.findIndex((x) => x.id === b), to = on ? w!.box : fr?.box;
+  const prevAt = on ? v.frames.length : v.cur, prev = to ? seek(v.frames, prevAt, -1, (f) => f.box !== to) : undefined, from = prev !== undefined ? v.frames[prev].box : undefined;
   return {
     title: v.source.title, live: v.live, follow: v.follow, playing: v.playing, filter: v.filter, focus: v.focus, next: book.next, subagents: book.subagents,
-    boxes: BOXES.map((b) => ({ ...b, count: counts[b.id], pause: book.boxes.get(b.id), pausable: !!PAUSABLE[b.id], active: fr?.box === b.id, from: prev !== undefined && v.frames[prev].box === b.id && fr?.box !== b.id, paused: !!w && w.box === b.id && v.live })),
-    cur: v.cur, total: n, chat: fr?.chat ?? 0, chats: v.lc.chats.map((c) => ({ n: c.n, title: c.title, first: c.first })), timeline, list,
-    detail: v.lc.detailOf(v.cur),
-    ...(w && v.live && { paused: { box: w.box, ...pauseHelp(w.point), changes: editSummary(w.edit), target: editTarget(w.point, w.edit), at: w.point.at, ...(w.point.at === "reply" && { calls: callsJson(w.point, w.edit) }), ...(w.point.at === "model" && { tools: w.point.tools, max: w.point.max }), guards: [...GUARDS] } }),
+    flow: { from, to, back: !!from && !!to && order(to) < order(from) },
+    boxes: BOXES.map((b) => ({ ...b, count: counts[b.id], pause: book.boxes.get(b.id), pausable: !!PAUSABLE[b.id], active: on ? w!.box === b.id : fr?.box === b.id, paused: !!w && w.box === b.id })),
+    cur: v.cur, total: n, chat: fr?.chat ?? 0, step: on ? w!.point.step + 1 : fr?.step ?? 0, chats: v.lc.chats.map((c) => ({ n: c.n, title: c.title, first: c.first })), timeline, list,
+    detail: on ? pendingSections(w!.point, w!.edit) : v.lc.detailOf(v.cur),
+    ...(w && { paused: { box: w.box, ...pauseHelp(w.point), changes: editSummary(w.edit), at: w.point.at, actions: pauseActions(w.point, w.edit), on } }),
   };
 }

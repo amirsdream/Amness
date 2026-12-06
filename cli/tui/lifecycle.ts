@@ -17,7 +17,7 @@ export const BOXES: { id: Box; label: string; glyph: string; help: string }[] = 
 ];
 export const boxLabel = (b: Box) => BOXES.find((x) => x.id === b)!.label;
 /** Boxes a run can be paused at, and the pause points inside each. */
-export const PAUSABLE: Partial<Record<Box, string>> = { model: "before each model call and after its reply", tools: "before and after each tool call", finish: "when the model calls finish" };
+export const PAUSABLE: Partial<Record<Box, string>> = { model: "before each model call", tools: "before each tool call", finish: "when the model calls finish" };
 export const boxOfPause = (at: string): Box => (at === "model" || at === "reply" ? "model" : at === "tool" || at === "result" ? "tools" : "finish");
 
 export type Tone = "plain" | "ok" | "warn" | "err" | "you";

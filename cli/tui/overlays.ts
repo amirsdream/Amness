@@ -136,6 +136,31 @@ export class LongTextOverlay implements Overlay {
   render(): Drawn { return { lines: [bold(this.title), dim("  editing in the desktop window…")] }; }
   key(k: Key) { if (k.name === "escape" || (k.ctrl && k.name === "c")) this.done(undefined); }
 }
+/** A multi-line text edited in the terminal itself (JSON arguments, a tool result): Enter adds a line, Ctrl+S saves, Esc cancels. */
+export class TextAreaOverlay implements Overlay {
+  ed = new Editor(); title: string; hint: string; done: (v: string | undefined) => void; scroll = 0;
+  constructor(title: string, text: string, done: (v: string | undefined) => void, hint = "") { this.title = title; this.done = done; this.hint = hint; this.ed.setText(text, 0); }
+  /** The rows to show at `width`, scrolled so the cursor stays inside `height` rows. */
+  view(width: number, height: number): { rows: string[]; cursor: { row: number; col: number }; total: number } {
+    const r = this.ed.render(width, "", "");
+    if (r.cursor.row < this.scroll) this.scroll = r.cursor.row; else if (r.cursor.row >= this.scroll + height) this.scroll = r.cursor.row - height + 1;
+    return { rows: r.lines.slice(this.scroll, this.scroll + height), cursor: { row: r.cursor.row - this.scroll, col: r.cursor.col }, total: r.lines.length };
+  }
+  keysHint() { return `ctrl+s save · esc cancel${this.hint ? " · " + this.hint : ""}`; }
+  render(width: number): Drawn {
+    const v = this.view(width - 2, 14);
+    return { lines: [" " + bold(this.title), ...v.rows.map((l) => "  " + l), dim("  " + this.keysHint())], cursor: { row: 1 + v.cursor.row, col: 2 + v.cursor.col } };
+  }
+  key(k: Key) {
+    if (k.name === "escape" || (k.ctrl && k.name === "c")) return this.done(undefined);
+    if (k.ctrl && k.name === "s") return this.done(this.ed.text);
+    if (k.name === "enter") { this.ed.newline(); return; }
+    if (k.name === "tab") { this.ed.insert("  "); return; }
+    if (k.name === "paste") { this.ed.insert(k.text ?? ""); return; }
+    if (k.name === "up" || k.name === "down") { this.ed.vertical(k.name === "up" ? -1 : 1); return; }
+    editKey(this.ed, k);
+  }
+}
 export class TextOverlay implements Overlay {
   lines: string[]; done: () => void; scroll = 0; title: string;
   /** The same content as structured blocks (cli/tui/report.ts), for front ends that draw it natively; `prose` marks messages rather than a listing. */

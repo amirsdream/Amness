@@ -44,6 +44,7 @@ export class FullView {
   diffMode: "auto" | "stacked" | "split" = "auto";
   mouseOn = process.env.AMNESS_NO_MOUSE !== "1";
   toasts: Toast[] = [];
+  /** the next frame of the Advanced view's moving marker */ private advAnim?: ReturnType<typeof setTimeout>;
   private cache = new Map<number, { key: string; r: Rendered }>();
   private regions: Region[] = [];
   private prevTotal = 0;
@@ -76,7 +77,10 @@ export class FullView {
   }
   leave() { this.app.io.output.write(MOUSE_OFF + "\x1b[?25h\x1b[?1049l"); }
   setMouse(on: boolean) { this.mouseOn = on; this.app.io.output.write(on ? MOUSE_ON : MOUSE_OFF); this.toast(on ? "mouse on (drag to select, wheel to scroll)" : "mouse off: native selection restored", "info"); }
-  toast(text: string, kind: Toast["kind"] = "info", ms = 2600) { this.toasts.push({ text, kind, until: Date.now() + ms }); this.toasts = this.toasts.slice(-3); }
+  toast(text: string, kind: Toast["kind"] = "info", ms = 2600) {
+    this.toasts.push({ text, kind, until: Date.now() + ms }); this.toasts = this.toasts.slice(-3);
+    if (this.app.advanced) setTimeout(() => { if (this.app.advanced) this.app.render(); }, ms + 30).unref?.();     // the Advanced status line clears itself
+  }
   invalidate() { this.forceFull = true; this.cache.clear(); this.fileSeen.clear(); }
 
   // ------------------------------------------------------------------ frame
@@ -85,12 +89,12 @@ export class FullView {
     if (this.canvas.w !== W || this.canvas.h !== H) { this.canvas = new Canvas(W, H, t.bg); this.forceFull = true; }
     const c = this.canvas; c.defaultBg = t.bg; c.level = colorLevel; c.clear(t.bg); c.cursor = null; this.regions = [];
     const now = Date.now(); this.toasts = this.toasts.filter((x) => x.until > now);
-    if (app.advanced) {                                                              // the Advanced view owns the screen; dialogs and toasts still go on top
-      this.advHits = drawAdvanced(c, t, app.advanced, app.pauses);
+    if (app.advanced) {                                                              // the Advanced view owns the screen: its own status line shows the latest toast; dialogs go on top
+      this.advHits = drawAdvanced(c, t, app.advanced, app.pauses, [...this.toasts].reverse().find((x) => !x.text.startsWith("tip:")));
       for (const h of this.advHits) this.regions.push({ x: h.x, y: h.y, w: h.w, h: h.h, kind: "advanced", click: () => { h.act(); app.render(); } });
       const m = app.overlay ? drawModal(c, t, app.overlay, app.frame) : undefined;
       if (m) { for (const h of m.hits) this.regions.push({ x: h.x, y: h.y, w: h.w, h: h.h, kind: "modal", click: () => this.modalClick(h) }); if (m.cursor) c.cursor = m.cursor; }
-      this.toastBase = H - 1; this.drawToasts(c, t, W);
+      if (app.advanced.animUntil > Date.now() && !this.advAnim) this.advAnim = setTimeout(() => { this.advAnim = undefined; if (this.app.advanced) this.app.render(); }, 33);
       const seq = c.flush(this.forceFull); this.forceFull = false;
       o.write("\x1b[?2026h\x1b[?25l" + seq + (c.cursor ? `\x1b[${c.cursor.y + 1};${c.cursor.x + 1}H\x1b[?25h` : "") + "\x1b[?2026l");
       return;

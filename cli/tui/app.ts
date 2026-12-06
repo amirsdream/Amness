@@ -39,7 +39,7 @@ import { expandMentions, attachedNote } from "./mentions.ts";
 import { copyToClipboard } from "./clipboard.ts";
 import { plainBlocks, renderBlocks, type ReportBlock } from "./report.ts";
 import { FIXED, ToolPickerOverlay, fmtTok, groupTools, picksFrom, totals, type PickGroup, type PickResult, type PickState } from "./toolpicker.ts";
-import { LongTextOverlay, ChoiceOverlay, InputOverlay, PickerOverlay, TextOverlay, editKey, type ChoiceDetail, type Overlay, type PickItem } from "./overlays.ts";
+import { LongTextOverlay, ChoiceOverlay, InputOverlay, PickerOverlay, TextAreaOverlay, TextOverlay, editKey, type ChoiceDetail, type Overlay, type PickItem } from "./overlays.ts";
 import { Pager, transcriptLines } from "./pager.ts";
 import { TIPS, at, brandOf, fg, palette, shimmer, sparkline } from "./theme.ts";
 import { contextWindow, estimateCost, fmtCost, fmtDuration, fmtTokens, priceOf } from "./pricing.ts";
@@ -206,7 +206,7 @@ export class App {
     this.model = w.model; this.roles = w.roles; this.wired = w;
     this.agent = createCodeAgent({
       model: this.model, modelById: (id) => w.byRef(id), cwd: this.cwd, chat: true, plans: this.cfg.plans || undefined, contextWindow: () => windowFor(this.cfg), onWindow: (w, id) => { rememberWindow(this.cfg, w, id); this.notify("info", `context window learned: ${w.toLocaleString()} tokens`, [dim(`  context window learned: ${w.toLocaleString()} tokens`)]); }, permissions: { mode: () => this.mode }, approve: this.approve, inbox: () => this.drainQueue(),
-      toolPicks: () => this.cfg.tools, onRequest: (r) => { this.requests.push(r); if (this.requests.length > 50) this.requests.shift(); this.ensureTracer().request(r); }, pause: (p) => this.pauseAt(p), signal: () => this.ac?.signal, budget: this.budget, verify: this.verify, check: this.check, review: this.cfg.review || undefined, exploreRanges: this.cfg.exploreRanges || undefined, stableTools: this.cfg.stableTools || undefined, advisor: nativeAdvisor(this.cfg) ? "native" : w.advisor, ladder: w.ladder, lsp: this.cfg.lsp || undefined, approvalReviewer: this.cfg.approvalReviewer ? (w.approve ? { model: w.approve } : true) : undefined, quarantine: this.cfg.quarantine ? (w.quarantine ? quarantineReader(w.quarantine) : true) : undefined, dirs: this.allowedDirs, outside: (r) => this.askOutside(r), beforeShell: (cmd) => this.beforeShell(cmd), record: () => this.persist || !!this.cfg.fullTrace || !!this.advanced, models: this.roles, sandbox: () => this.cfg.sandbox ?? "off", hooks: this.hooks?.count() ? this.hooks : undefined, plugins: this.activePlugins().length ? this.activePlugins() : undefined, rules: this.rules, ...this.harnessOptions(), editedPlan: () => { const p = this.planEdit; this.planEdit = undefined; return p; }, embedder: this.cfg.embeddings && this.cfg.provider !== "anthropic" ? openaiEmbedder({ apiKey: this.cfg.apiKey, baseUrl: this.cfg.baseUrl }) : undefined, onEvent: (e) => this.onEvent(e as Ev), meta: { provider: this.cfg.provider, model: this.cfg.model },
+      toolPicks: () => this.cfg.tools, onRequest: (r) => { this.requests.push(r); if (this.requests.length > 50) this.requests.shift(); this.ensureTracer().request(r); }, pause: (p) => this.pauseAt(p), signal: () => this.ac?.signal, budget: this.budget, verify: this.verify, check: this.check, review: this.cfg.review || undefined, exploreRanges: this.cfg.exploreRanges || undefined, stableTools: this.cfg.stableTools || undefined, advisor: nativeAdvisor(this.cfg) ? "native" : w.advisor, ladder: w.ladder, lsp: this.cfg.lsp || undefined, approvalReviewer: this.cfg.approvalReviewer ? (w.approve ? { model: w.approve } : true) : undefined, quarantine: this.cfg.quarantine ? (w.quarantine ? quarantineReader(w.quarantine) : true) : undefined, dirs: this.allowedDirs, outside: (r) => this.askOutside(r), beforeShell: (cmd) => this.beforeShell(cmd), record: () => this.persist || !!this.cfg.fullTrace || !!this.advanced || this.pauses.any, models: this.roles, sandbox: () => this.cfg.sandbox ?? "off", hooks: this.hooks?.count() ? this.hooks : undefined, plugins: this.activePlugins().length ? this.activePlugins() : undefined, rules: this.rules, ...this.harnessOptions(), editedPlan: () => { const p = this.planEdit; this.planEdit = undefined; return p; }, embedder: this.cfg.embeddings && this.cfg.provider !== "anthropic" ? openaiEmbedder({ apiKey: this.cfg.apiKey, baseUrl: this.cfg.baseUrl }) : undefined, onEvent: (e) => this.onEvent(e as Ev), meta: { provider: this.cfg.provider, model: this.cfg.model },
     });
     for (const m of this.mcp) this.agent.registry.add(...m.tools);                       // attached MCP servers survive rebuilds
     this.mcpNamesAdded.clear(); this.syncMcpTools();
@@ -700,7 +700,7 @@ export class App {
       void this.tracer?.close(); this.tracerFor = this.session.id; this.traceBuf = [];
       const dir = join(this.cwd, ".amness", "traces"), file = this.persist ? join(dir, `${this.session.id}.jsonl`) : undefined;
       if (file) pruneTraces(dir, traceLimitBytes(this.cfg), file);
-      this.tracer = new Tracer({ file, sink: (l) => this.onTraceLine(l), full: () => !!this.cfg.fullTrace || !!this.advanced, otlp: this.persist ? process.env.AMNESS_OTLP : undefined, sessionId: this.session.id, model: this.cfg.model });
+      this.tracer = new Tracer({ file, sink: (l) => this.onTraceLine(l), full: () => !!this.cfg.fullTrace || !!this.advanced || this.pauses.any, otlp: this.persist ? process.env.AMNESS_OTLP : undefined, sessionId: this.session.id, model: this.cfg.model });
     }
     return this.tracer;
   }
@@ -711,6 +711,7 @@ export class App {
   private trace_(e: Ev) { this.ensureTracer().event(e as any); }
   /** Open the Advanced view on this session (live), or on a saved trace. Full recording is on while it is open. */
   openAdvanced(file?: string, title?: string) {
+    if (file && this.pausedHere()) return;
     this.advanced?.close();
     if (file) { this.advanced = new AdvancedView(readTraceLines(file), { live: false, title: title ?? basename(file, ".jsonl"), file }); }
     else {
@@ -720,7 +721,7 @@ export class App {
     this.full?.invalidate(); this.render();
   }
   /** Open the Advanced view on lines made here (a replay). */
-  openAdvancedLines(lines: TraceLine[], title: string) { this.advanced?.close(); this.advanced = new AdvancedView(lines, { live: false, title }); this.advanced.home(); this.full?.invalidate(); this.render(); }
+  openAdvancedLines(lines: TraceLine[], title: string) { if (this.pausedHere()) return; this.advanced?.close(); this.advanced = new AdvancedView(lines, { live: false, title }); this.advanced.home(); this.full?.invalidate(); this.render(); }
   /**
    * Replay the chat of the current frame through the harness as it is configured now: the recorded model replies and tool results are fed back, so no model
    * is called and nothing runs. Opens the replay in the Advanced view, with what the current harness did differently first.
@@ -758,9 +759,11 @@ export class App {
     this.notify("info", `forked at step ${step}: the model will see exactly what it saw then. Your files are as they are now. Type a message to go on.`, [dim(`  ⑂ forked from "${from}" at step ${step}: type a message to go on`)]);
     this.render();
   }
+  /** The live run waits at a pause shown in this view: the view stays on it (say so) until you continue or stop. */
+  private pausedHere() { if (!this.pauses.waiting || !this.advanced?.live) return false; this.toast("the run is paused: continue (c) or stop it (Ctrl+C) first", "warn"); this.render(); return true; }
   closeAdvanced() {
-    if (this.pauses.waiting && this.advanced?.live) { this.toast("the run is still paused: /advanced and c lets it go on; Ctrl+C stops it", "warn"); }
-    this.advanced?.close(); this.advanced = null; this.full?.invalidate(); this.render();
+    if (this.pauses.waiting && this.advanced?.live) { this.toast("the run is paused: c continues, n steps, Ctrl+C stops it", "warn"); this.render(); return; }
+    this.advanced?.close(); this.advanced = null; this.full?.toasts.splice(0); this.full?.invalidate(); this.render();
   }
   /** Pick a saved trace of this project to open in the Advanced view. */
   async openAdvancedPicker() {
@@ -783,7 +786,7 @@ export class App {
     if (this.ac?.signal.aborted) return Promise.resolve(undefined);
     return new Promise<PauseEdit | undefined>((resolve) => {
       const sig = this.ac?.signal, box = boxOfPause(p.at);
-      this.pauses.waiting = { point: p, box, edit: {}, since: Date.now(), resolve: (e) => { sig?.removeEventListener("abort", stop); resolve(e); this.render(); } };
+      this.pauses.waiting = { point: p, box, edit: {}, since: Date.now(), resolve: (e) => { sig?.removeEventListener("abort", stop); this.full?.toasts.splice(0); resolve(e); this.render(); } };
       const stop = () => this.pauses.release();
       sig?.addEventListener("abort", stop, { once: true });
       if (!this.advanced?.live) this.openAdvanced(); else this.advanced.end();
@@ -988,7 +991,8 @@ export class App {
   planEdit: string | undefined;
 
   /** Edit a longer text: the desktop shows an editor (an overlay it draws); the terminal opens $VISUAL / $EDITOR. Undefined when cancelled. */
-  editLongText(title: string, text: string, hint = ""): Promise<string | undefined> {
+  editLongText(title: string, text: string, hint = "", o: { inApp?: boolean } = {}): Promise<string | undefined> {
+    if (!this.remote && o.inApp) return new Promise((res) => { this.overlay = new TextAreaOverlay(title, text, (v) => { this.overlay = null; this.render(); res(v); }, hint); this.render(); });
     if (this.remote) return new Promise((res) => { this.overlay = new LongTextOverlay(title, text, (v) => { this.overlay = null; this.render(); res(v); }, hint); this.render(); });
     this.suspendTerminal(); let out: string | undefined;
     try { out = editExternally(text); } finally { this.resumeTerminal(); this.render(); }

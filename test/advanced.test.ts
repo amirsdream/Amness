@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Tracer, createHarness, defineTool, pruneTraces, readRequests, readTraceLines, type Message, type Model, type PauseEdit, type PausePoint, type TraceLine, type Event } from "../src/index.ts";
 import { KIND, Lifecycle, BOXES } from "../cli/tui/lifecycle.ts";
-import { AdvancedView, PauseBook, advancedData, pauseOp } from "../cli/tui/advanced.ts";
+import { AdvancedView, PauseBook, advancedData, pauseActions, pauseOp, pendingSections } from "../cli/tui/advanced.ts";
 import { advancedLines, drawAdvanced } from "../cli/tui/advancedview.ts";
 import { Canvas } from "../cli/tui/canvas.ts";
 import { getTheme } from "../cli/tui/themes.ts";
@@ -109,7 +109,9 @@ test("pause book and actions: once is used up; bad values are refused with a rea
   const b = new PauseBook(); assert.equal(b.cycle("hooks"), undefined, "hooks have no pause points");
   assert.equal(b.cycle("tools"), "always"); assert.equal(b.cycle("tools"), "once");
   const p: PausePoint = { at: "tool", step: 0, id: "x", name: "echo", args: { x: "a" } };
+  assert.equal(b.take({ ...p, at: "result", result: "x" }), false, "a box pause stops before its point, not after");
   assert.equal(b.take(p), true); assert.equal(b.take(p), false, "a once pause is used once");
+  b.next = true; assert.equal(b.take({ ...p, at: "result", result: "x" }), true, "n (next) stops at any point"); assert.equal(b.next, false);
   let got: PauseEdit | undefined | null = null; b.waiting = { point: p, box: "tools", edit: {}, since: 0, resolve: (e) => { got = e; } };
   assert.match(pauseOp(b, { op: "set", field: "args", text: "{bad" })!, /not valid JSON/);
   assert.match(pauseOp(b, { op: "set", field: "note", text: "x" })!, /before a model call/);
@@ -117,6 +119,39 @@ test("pause book and actions: once is used up; bad values are refused with a rea
   assert.equal(pauseOp(b, { op: "set", field: "args", text: '{"x":"b"}' }), undefined);
   assert.equal(pauseOp(b, { op: "continue" }), undefined); assert.deepEqual(got, { args: { x: "b" } });
   assert.match(pauseOp(b, { op: "continue" })!, /not paused/);
+});
+
+test("actions and details at each pause point: the same list for both front ends; the waiting row shows what is about to happen", () => {
+  const pts: PausePoint[] = [
+    { at: "model", step: 1, max: 30, messages: [{ role: "system", content: "s" }, { role: "user", content: "fix it" }], tools: ["read_file", "sh"] },
+    { at: "reply", step: 1, content: "I will read it", calls: [{ id: "a", name: "read_file", args: '{"path":"x"}' }] },
+    { at: "tool", step: 1, id: "a", name: "read_file", args: { path: "x" } },
+    { at: "result", step: 1, id: "a", name: "read_file", args: { path: "x" }, result: "1 one" },
+    { at: "finish", step: 1, summary: "done" },
+  ];
+  const keys = pts.map((p) => pauseActions(p, {}).map((a) => a.key).join(""));
+  assert.deepEqual(keys, ["cnep^C", "cnep^C", "cnesdp^C", "cnep^C", "cneap^C"], "skip and deny only before a call, accept only at a finish");
+  assert.ok(pauseActions(pts[2], { args: { path: "y" } }).some((a) => a.key === "x"), "discard appears once something changed");
+  assert.match(pendingSections(pts[0], { note: "use grep" }).map((x) => x.title).join("|"), /Next request · step 2 of at most 30\|Your note/);
+  assert.match(pendingSections(pts[1], {})[1].body, /"name": "read_file"/);
+  assert.equal(pendingSections(pts[2], { args: { path: "y" } })[0].title, "read_file arguments (edited)");
+  assert.equal(pendingSections(pts[3], {})[0].body, "1 one");
+  assert.equal(pendingSections(pts[4], { reject: "run the tests" })[1].body, "run the tests");
+  const v = new AdvancedView([{ t: "2026-01-01T00:00:00Z", ms: 0, kind: "chat", text: "one" }], { live: true, title: "t" }), book = new PauseBook();
+  book.waiting = { point: pts[2], box: "tools", edit: {}, since: 0, resolve: () => {} };
+  let d = advancedData(v, book);
+  assert.equal(d.paused!.on, true); assert.equal(d.detail[0].title, "read_file arguments"); assert.equal(d.boxes.find((b) => b.id === "tools")!.active, true);
+  assert.deepEqual(d.flow, { from: "you", to: "tools", back: false }, "the move into the waiting box, forward");
+  book.waiting = { point: pts[0], box: "model", edit: {}, since: 0, resolve: () => {} }; v.lc.add({ t: "2026-01-01T00:00:00Z", ms: 1, kind: "loop", detail: "x" }); v.end();
+  assert.deepEqual(advancedData(v, book).flow, { from: "guards", to: "model", back: true }, "back to Model: the loop");
+  const c = new Canvas(130, 30, 0); drawAdvanced(c, getTheme(), v, book);
+  const top = Array.from({ length: 6 }, (_, y) => c.readRow(y)).join("\n");
+  assert.match(top, /─▶/); assert.match(top, /╰━◀━+ ↺ next step ━+╯/, "the loop line is lit\n" + top); assert.match(top, /●/, "the marker");
+  book.waiting = { point: pts[2], box: "tools", edit: {}, since: 0, resolve: () => {} }; v.go(0);
+  v.move(-1); v.go(0); d = advancedData(v, book);
+  assert.equal(d.paused!.on, false, "stepping back shows the frame"); assert.equal(d.detail[0].title, "Your message");
+  v.go(v.frames.length - 1); v.move(1); assert.equal(advancedData(v, book).paused!.on, true, "→ at the end comes back to the waiting row");
+  assert.equal(advancedData(new AdvancedView([], { live: false, title: "saved" }), book).paused, undefined, "a saved trace never shows the live pause");
 });
 
 test("view: moving by frame, step, chat and box; filters; drawn on a canvas and as lines", () => {
@@ -149,9 +184,16 @@ test("terminal: /advanced opens over the chat, a pause on Tools stops the run be
   await t.submit("read a.txt");
   assert.ok(await t.until(() => !!t.app.pauses.waiting), "the run paused");
   assert.equal(t.app.pauses.waiting!.point.at, "tool"); assert.ok(t.app.advanced, "a pause opens the view again");
-  assert.ok(await t.until(() => /Paused/.test(t.screen())), t.screen());
-  t.app.pauses.boxes.clear(); await t.type("c");
-  assert.ok(await t.until(() => t.idle()), "the run finished after c");
+  assert.ok(await t.until(() => /PAUSED/.test(t.screen()) && /Waiting/.test(t.screen()) && /read_file arguments/.test(t.screen())), "the waiting row and the pending arguments show\n" + t.screen());
+  assert.match(t.screen(), / c  Continue .* s  Skip .* d  Deny/, "the actions for a tool call");
+  await t.key(KEY.esc); assert.ok(t.app.advanced, "Esc does not close the view while the run waits in it");
+  await t.type("e"); assert.ok(await t.until(() => /ctrl\+s save/.test(t.screen())), "e opens the editor in the terminal itself\n" + t.screen());
+  await t.key(KEY.down); await t.key("\x05"); await t.type(', "start": 1'); await t.key("\x13");                        // ↓, end of line, type, ctrl+s
+  assert.deepEqual(t.app.pauses.waiting!.edit.args, { path: "a.txt", start: 1 });
+  assert.match(t.screen(), /arguments edited/);
+  await t.type("c");                                                                       // the pause stays set: c still finishes, a box pause stops before a call only
+  assert.ok(await t.until(() => t.idle()), "the run finished after one c");
+  assert.ok(t.app.traceBuf.some((l) => l.kind === "override" && /edited the arguments/.test(String(l.detail))), "the change is traced");
   assert.ok(t.app.traceBuf.some((l) => l.kind === "request"), "full recording was on while the view was open");
   await t.key(KEY.esc); await t.key(KEY.ctrlD);
 });
@@ -190,11 +232,13 @@ test("desktop: /advanced sends the view as data; a pause set from the window sto
   assert.ok(await until(() => view()?.boxes.find((b: { id: string }) => b.id === "tools").pause === "always"));
   await api("/api/send", { text: "read a.txt" });
   assert.ok(await until(() => view()?.paused?.at === "tool"), "paused before the call");
-  assert.equal(view().paused.target.field, "args");
+  assert.deepEqual(view().paused.actions.map((a: { key: string }) => a.key), ["c", "n", "e", "s", "d", "p", "^C"], "the same actions as the terminal's keys");
+  assert.equal(view().paused.on, true); assert.match(view().detail[0].title, /read_file arguments/, "the details are the pending call");
   const bad = await api("/api/advanced", { op: "act", act: { op: "set", field: "args", text: "{oops" } });
   assert.equal(bad.ok, false); assert.match(bad.error, /not valid JSON/);
   await api("/api/advanced", { op: "pause", box: "tools" }); await api("/api/advanced", { op: "pause", box: "tools" });       // always → once → off
-  assert.deepEqual(await api("/api/advanced", { op: "act", act: { op: "continue" } }), { ok: true });
+  assert.equal((await api("/api/advanced", { op: "close" })).ok, true); assert.ok(view()?.paused, "the view stays open while the run waits in it");
+  assert.deepEqual(await api("/api/advanced", { op: "action", act: "continue" }), { ok: true });
   assert.ok(await until(() => !view()?.paused && view()?.list.some((f: { title: string }) => f.title === "Finished")), "the run went on and finished");
   await api("/api/advanced", { op: "close" });
   assert.ok(await until(() => view() === null), "closing sends null");
@@ -208,8 +252,8 @@ test("subagents pause too, one at a time, with their name; the u switch turns th
   const pump = setInterval(() => { const w = t.app.pauses.waiting; if (w) { seen.push(`${w.point.agent ?? "lead"}:${w.point.at}:${"name" in w.point ? w.point.name : ""}`); t.app.pauses.release(); } }, 10);
   tt.after(() => clearInterval(pump));
   await t.submit("explore it");
-  assert.ok(await t.until(() => t.idle() && seen.length >= 4, 8000), JSON.stringify(seen));
-  assert.ok(seen.includes("lead:tool:task") && seen.includes("explore:tool:read_file") && seen.includes("explore:result:read_file"), JSON.stringify(seen));
+  assert.ok(await t.until(() => t.idle() && seen.length >= 2, 8000), JSON.stringify(seen));
+  assert.deepEqual(seen, ["lead:tool:task", "explore:tool:read_file"], "before each call, the subagent's too; never after a call");
   seen.length = 0; t.app.pauses.subagents = false;
   (t.app as any).pauseNow = undefined;                                                    // not used: only checks that pauseAt refuses before queueing
   assert.equal(t.app.pauseAt({ at: "tool", step: 0, id: "x", name: "read_file", args: {}, agent: "explore" }), undefined, "a subagent does not pause with the switch off");

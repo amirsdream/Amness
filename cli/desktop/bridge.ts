@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, resolve, sep } from "node:path";
-import { advancedData, editMain, editParams, pauseOp, type AdvancedData, type PauseOp } from "../tui/advanced.ts";
+import { advancedData, pauseOp, runPauseAction, type AdvancedData, type PauseAction, type PauseOp } from "../tui/advanced.ts";
 import type { Box } from "../tui/lifecycle.ts";
 import { PROVIDERS, cloneConfig, ready, saveConfig, windowFor, type Config, type Layer } from "../config.ts";
 import { SHELL_CHOICES, STRATEGIES, createSessionWorktree, effortsFor, isRepo, removeWorktree, worktreeIsUntouched } from "../../src/index.ts";
@@ -64,7 +64,7 @@ export type AdvancedAction =
   | { op: "open"; file?: string } | { op: "close" } | { op: "picker" }
   | { op: "go"; i: number } | { op: "move"; d: 1 | -1 } | { op: "step"; d: 1 | -1 } | { op: "chat"; d: 1 | -1 } | { op: "home" } | { op: "end" }
   | { op: "box"; box: Box } | { op: "focus"; box: Box } | { op: "filter"; box?: Box } | { op: "pause"; box: Box } | { op: "pauseNext" } | { op: "play" }
-  | { op: "edit" } | { op: "params" } | { op: "subagents" } | { op: "replay" } | { op: "fork" } | ({ op: "act" } & { act: PauseOp });
+  | { op: "action"; act: PauseAction["act"] } | { op: "subagents" } | { op: "replay" } | { op: "fork" } | ({ op: "act" } & { act: PauseOp });
 
 /** An App overlay as plain data (the window and the API show the same dialogs). */
 export function dialogView(o: object, id: number): DialogView | undefined {
@@ -213,8 +213,7 @@ export class DesktopBridge {
       case "replay": void a.replayChat().then(() => this.changed()); break;
       case "fork": a.forkHere(); this.fullSync(); break;
       case "pause": a.pauses.cycle(b.box); break;
-      case "edit": void editMain(a); break;
-      case "params": void editParams(a); break;
+      case "action": void runPauseAction(a, b.act).then(() => this.changed()); break;
       case "act": error = pauseOp(a.pauses, b.act); break;
       default: if (!v) return { ok: false, error: "the Advanced view is closed" };
         if (b.op === "go") v.go(b.i); else if (b.op === "move") { v.stopPlay(); v.move(b.d); } else if (b.op === "step") v.step(b.d); else if (b.op === "chat") v.chat(b.d);

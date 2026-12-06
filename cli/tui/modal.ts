@@ -3,7 +3,7 @@ import { A, mix } from "./ansi.ts";
 import type { Canvas } from "./canvas.ts";
 import { renderDiffRows, langOf } from "./diffview.ts";
 import { renderMarkdown, highlightWith } from "./markdown.ts";
-import { ChoiceOverlay, InputOverlay, PickerOverlay, TextOverlay, type Overlay } from "./overlays.ts";
+import { ChoiceOverlay, InputOverlay, PickerOverlay, TextAreaOverlay, TextOverlay, type Overlay } from "./overlays.ts";
 import { ToolPickerOverlay } from "./toolpicker.ts";
 import { BOLD, F, chip, fit, split, themeSkin } from "./rich.ts";
 import { cellWidth, clipWidth, wrapAnsi } from "./text.ts";
@@ -78,6 +78,16 @@ export function drawModal(c: Canvas, t: Theme, o: Overlay, frame: number): Modal
     if (pv.length) { const py = y + 3 + shown.length + 1; c.ansi(x + 2, py - 1, F(t.border, "─".repeat(inner)), { bg: t.surface }, inner); pv.forEach((l, i) => c.ansi(x + 2, py + i, fit(" " + F(t.dim, clipWidth(l, inner - 2)), inner, t.surface), {}, inner)); }
     c.ansi(x + 2, y + h - 2, F(t.faint, "↑↓ move  ·  enter select  ·  esc cancel  ·  click to choose"), { bg: t.surface }, inner);
     return { hits, box: { x, y, w, h }, cursor: { x: x + 5 + cellWidth(o.filter), y: y + 1 } };
+  }
+
+  if (o instanceof TextAreaOverlay) {
+    const w = Math.min(c.w - 6, 100), inner = w - 4, rows = Math.max(6, Math.min(c.h - 10, 24, o.ed.text.split("\n").length + 3)), h = rows + 6, { x, y } = card(w, h, t.accent, o.title, "✎");
+    const v = o.view(inner - 3, rows);
+    c.box(x + 2, y + 1, inner, rows + 2, { border: t.accent, bg: t.surface2, style: t.frame });
+    v.rows.forEach((l, i) => c.ansi(x + 4, y + 2 + i, F(t.text, l), { bg: t.surface2 }, inner - 4));
+    if (v.total > rows) c.ansi(x + w - 12, y + rows + 2, F(t.faint, ` ${o.scroll + 1}–${Math.min(v.total, o.scroll + rows)}/${v.total} `), { bg: t.surface }, 10);
+    c.ansi(x + 2, y + h - 2, F(t.faint, o.keysHint()), { bg: t.surface }, inner);
+    return { hits, box: { x, y, w, h }, cursor: { x: x + 4 + v.cursor.col, y: y + 2 + v.cursor.row } };
   }
 
   if (o instanceof InputOverlay) {

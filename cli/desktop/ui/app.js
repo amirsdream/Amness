@@ -1300,29 +1300,70 @@ $("paletteKey").textContent = /Mac/.test(navigator.platform) ? "⌘K" : "Ctrl K"
 if (!TOKEN) document.body.replaceChildren(h("div", { class: "empty" }, h("h1", { text: "Open Amness with the amness-desktop command." }), h("p", { class: "muted", text: "This page needs the access link that the command opens." })));
 else api("/api/prefs").then((p) => { prefs = p || {}; }, () => {}).finally(() => { applyPrefs(); applyLayout(); connect(); input.focus(); });
 
-// ------------------------------------------------------------------ Advanced view (cli/tui/advanced.ts sends it as data; the terminal draws the same)
-let adv = null, advEditDirty = false;
+// ------------------------------------------------------------------ Advanced view (cli/tui/advanced.ts sends it as data; the terminal draws the same pieces in the same order)
+let adv = null;
 const advAct = async (body) => { const r = await tryApi("/api/advanced", body); if (r && r.ok === false && r.error) toast("warn", r.error); return r; };
-function svgEl(tag, attrs, ...kids) { const el = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs || {})) { if (v === undefined || v === null || v === false) continue; if (k.startsWith("on")) el.addEventListener(k.slice(2), v); else if (k === "text") el.textContent = v; else el.setAttribute(k, String(v)); } for (const c of kids.flat()) if (c) el.append(c); return el; }
-function advDiagram(a) {
-  const n = a.boxes.length, W = 1000, bw = 104, gap = (W - n * bw) / (n - 1), bh = 64, y = 14, xs = a.boxes.map((_, i) => i * (bw + gap));
-  const root = svgEl("svg", { viewBox: `0 0 ${W} 132`, class: "adv-svg", role: "img", "aria-label": "The agent loop" });
-  root.append(svgEl("defs", {}, svgEl("marker", { id: "adv-arrow", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse" }, svgEl("path", { d: "M0 0 L10 5 L0 10 z", class: "adv-arrowhead" }))));
-  a.boxes.forEach((b, i) => { if (i < n - 1) { const hot = b.from && a.boxes[i + 1].active; root.append(svgEl("line", { x1: xs[i] + bw + 4, y1: y + bh / 2, x2: xs[i + 1] - 6, y2: y + bh / 2, class: `adv-edge${hot ? " hot" : ""}`, "marker-end": "url(#adv-arrow)" })); } });
-  const mi = a.boxes.findIndex((b) => b.id === "model"), gi = a.boxes.findIndex((b) => b.id === "guards");
-  if (mi >= 0 && gi >= 0) { const x1 = xs[gi] + bw / 2, x0 = xs[mi] + bw / 2, yb = y + bh + 6; const back = a.boxes[gi].from && a.boxes[mi].active;
-    root.append(svgEl("path", { d: `M ${x1} ${yb} C ${x1} ${yb + 40}, ${x0} ${yb + 40}, ${x0} ${yb + 2}`, class: `adv-edge loop${back ? " hot" : ""}`, "marker-end": "url(#adv-arrow)" }), svgEl("text", { x: (x0 + x1) / 2, y: yb + 36, class: "adv-looplabel", "text-anchor": "middle", text: "↺ next step" })); }
+const ADV_WHEN = { model: "before each model call", tools: "before each tool call", finish: "when the model calls finish" };
+const ADV_NAV = "←→ frame · [ ] step · PgUp/PgDn chat · Space play · r replay · F fork · Esc close";
+function svgEl(tag, attrs) { const el = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs || {})) if (v !== undefined && v !== null && v !== false) el.setAttribute(k, String(v)); return el; }
+/** The strip with the loop: built once while the view is open and updated in place, so the marker glides on from where it is when the next frame comes. */
+let advFlow = null;
+function advStrip() {
+  if (advFlow) return advFlow;
+  const pipe = h("div", { class: "adv-pipe" }), svg = svgEl("svg", { class: "adv-rails", "aria-hidden": "true" }), runner = h("div", { class: "adv-runner" });
+  const toggles = h("div", { class: "adv-toggles" }), wrap = h("div", { class: "adv-flow" }, svg, pipe, runner);
+  advFlow = { el: h("div", { class: "adv-strip" }, wrap, toggles), pipe, svg, runner, toggles, wrap, at: undefined, box: undefined, anim: undefined };
+  new ResizeObserver(() => { if (adv) advRails(adv, false); }).observe(wrap);
+  return advFlow;
+}
+function advPipeline(a) {
+  const f = advStrip(), order = (id) => a.boxes.findIndex((b) => b.id === id), fi = order(a.flow.from), ti = order(a.flow.to), chips = [];
   a.boxes.forEach((b, i) => {
-    const g = svgEl("g", { class: `adv-box${b.active ? " active" : ""}${b.from ? " from" : ""}${b.id === a.focus ? " focus" : ""}${b.paused ? " paused" : ""}${a.filter && a.filter !== b.id ? " faded" : ""}`, transform: `translate(${xs[i]},${y})`, tabindex: "0", role: "button", onclick: () => advAct({ op: "box", box: b.id }) },
-      svgEl("title", { text: `${b.label}: ${b.help}${b.pausable ? " · pause dot: stop the run here" : ""}` }),
-      svgEl("rect", { width: bw, height: bh, rx: 10, class: "adv-rect" }),
-      svgEl("text", { x: 12, y: 26, class: "adv-glyph", text: b.glyph }), svgEl("text", { x: 30, y: 26, class: "adv-label", text: b.label }),
-      svgEl("text", { x: 12, y: 50, class: "adv-count", text: b.paused ? "waiting" : b.count ? `${b.count} in this chat` : "·" }));
-    if (b.pausable) g.append(svgEl("g", { class: `adv-pause${b.pause ? " on" : ""}${b.pause === "once" ? " once" : ""}`, transform: `translate(${bw - 18},${16})`, onclick: (e) => { e.stopPropagation(); advAct({ op: "pause", box: b.id }); } },
-      svgEl("title", { text: !b.pause ? "Pause here every time" : b.pause === "always" ? "Pausing every time: click for once" : "Pausing once: click to remove" }), svgEl("circle", { r: 8 }), svgEl("text", { "text-anchor": "middle", y: 4, text: b.pause === "once" ? "1" : "⏸" })));
-    root.append(g);
+    if (i) chips.push(h("span", { class: `adv-arrow${!a.flow.back && fi >= 0 && i > fi && i <= ti ? " hot" : ""}`, text: "→" }));
+    const tip = `${b.label}: ${b.help}${b.pause ? ` · pausing ${b.pause === "once" ? "once" : "every time"}` : ""}`;
+    chips.push(h("div", { class: `adv-box${b.active ? " active" : ""}${b.paused ? " paused" : ""}${b.count ? "" : " empty"}${a.filter && a.filter !== b.id ? " faded" : ""}`, dataset: { box: b.id }, title: tip, role: "button", tabindex: "0", onclick: () => advAct({ op: "box", box: b.id }) },
+      h("span", { class: "g", text: b.glyph }), h("span", { class: "l", text: b.label }), b.count ? h("span", { class: "c", text: String(b.count) }) : null,
+      b.pausable ? h("button", { class: `adv-pause${b.pause ? " on" : ""}`, title: !b.pause ? `Pause ${ADV_WHEN[b.id]}` : b.pause === "always" ? "Pausing every time: click for once" : "Pausing once: click to remove", onclick: (e) => { e.stopPropagation(); advAct({ op: "pause", box: b.id }); } }, b.pause === "once" ? "⏸1" : "⏸") : null));
   });
-  return root;
+  f.pipe.replaceChildren(...chips);
+  const toggle = (label, on, body, tip) => h("button", { class: `ghost toggle${on ? " on" : ""}`, title: tip, "aria-pressed": on ? "true" : "false", onclick: () => advAct(body) }, label);
+  f.toggles.replaceChildren(toggle("Pause at next", a.next, { op: "pauseNext" }, "Stop at the next point of any kind (.)"), toggle("Subagents", a.subagents, { op: "subagents" }, "Pauses also stop subagents (u)"));
+  return f.el;
+}
+/** The rail under the boxes, the loop from Guards back to Model, the last move lit up, and the marker gliding to the current box. */
+function advRails(a, move = true) {
+  const f = advFlow; if (!f || !f.wrap.isConnected) return;
+  const box = f.wrap.getBoundingClientRect(), at = (id) => { const el = f.pipe.querySelector(`[data-box="${id}"]`); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left - box.left + r.width / 2, y: r.bottom - box.top }; };
+  const pts = a.boxes.map((b) => at(b.id)); if (pts.some((p) => !p)) return;
+  const oneRow = Math.abs(pts[0].y - pts[7].y) < 2, y = pts[0].y + 9, deep = y + 34;
+  f.svg.setAttribute("width", box.width); f.svg.setAttribute("height", box.height); f.svg.setAttribute("viewBox", `0 0 ${box.width} ${box.height}`); f.wrap.classList.toggle("multi", !oneRow);
+  const X = (id) => pts[a.boxes.findIndex((b) => b.id === id)]?.x, mx = X("model"), gx = X("guards"), fx = X(a.flow.from), tx = X(a.flow.to);
+  const loopHot = a.flow.back && a.flow.to === "model", fwdHot = !a.flow.back && fx !== undefined && tx !== undefined && tx > fx;
+  const loopD = `M ${gx} ${y} C ${gx} ${deep + 6}, ${mx} ${deep + 6}, ${mx} ${y + 4}`;
+  f.svg.replaceChildren(...[
+    svgEl("line", { x1: pts[0].x, y1: y, x2: pts[7].x, y2: y, class: "rail" }),
+    fwdHot ? svgEl("line", { x1: fx, y1: y, x2: tx, y2: y, class: "rail hot" }) : null,
+    svgEl("path", { d: loopD, class: `loop${loopHot ? " hot" : ""}` }),
+    svgEl("path", { d: `M ${mx - 5} ${y + 11} L ${mx} ${y + 3} L ${mx + 5} ${y + 11}`, class: `loophead${loopHot ? " hot" : ""}` }),
+    Object.assign(svgEl("text", { x: (mx + gx) / 2, y: y + 0.75 * (deep + 6 - y) + 15, "text-anchor": "middle", class: `looplabel${loopHot ? " hot" : ""}` }), { textContent: "↺ next step" }),
+  ].filter(Boolean));
+  // the marker: from where it is now (mid-move too) through every box the run passed since the last draw (updates come in batches), forward along the
+  // rail and back along a curve, as one smooth move
+  const r = f.runner; r.classList.toggle("paused", !!a.paused); r.hidden = tx === undefined || !oneRow;
+  if (tx === undefined) return;
+  const here = a.paused?.on ? a.total - 1 : a.cur, last = f.at;
+  f.at = here;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches, place = () => { f.anim?.cancel(); f.box = a.flow.to; r.style.offsetPath = `path("M ${tx} ${y} L ${tx} ${y}")`; r.style.offsetDistance = "100%"; };
+  if (!move) { if (f.anim?.playState !== "running") place(); f.at = last ?? here; return; }
+  if (reduce || last === undefined || here < last || here - last > 60) return place();
+  const seq = a.list.filter((x) => x.i > last && x.i <= here).map((x) => x.box); seq.push(a.flow.to);
+  const hops = seq.filter((b, k) => b !== (k ? seq[k - 1] : f.box));
+  if (!hops.length) return;
+  const cur = r.getBoundingClientRect();
+  let px = cur.width ? cur.left - box.left + cur.width / 2 : X(f.box) ?? tx, py = cur.width ? cur.top - box.top + cur.height / 2 : y, d = `M ${px} ${py}`;
+  for (const b of hops.slice(-8)) { const bx = X(b); if (bx === undefined) continue; d += bx >= px ? ` L ${bx} ${y}` : ` C ${px} ${deep + 6}, ${bx} ${deep + 6}, ${bx} ${y}`; px = bx; py = y; }
+  f.box = a.flow.to; f.anim?.cancel(); r.style.offsetPath = `path("${d}")`;
+  f.anim = r.animate([{ offsetDistance: "0%" }, { offsetDistance: "100%" }], { duration: Math.min(1400, 240 + 260 * Math.min(hops.length, 8)), easing: "cubic-bezier(.45, 0, .2, 1)", fill: "forwards" });
 }
 function advSection(s) {
   const pre = h("pre", { class: `adv-pre ${s.kind || "text"}` });
@@ -1331,78 +1372,64 @@ function advSection(s) {
   return h("section", { class: "adv-sec" }, h("div", { class: "adv-sech" }, h("span", { text: s.title }), h("button", { class: "ghost tiny", title: "Copy", onclick: () => copy(s.body) }, "copy")), pre);
 }
 function advPaused(p) {
-  const ta = h("textarea", { class: "adv-edit", rows: p.target.field === "args" || p.target.field === "result" ? 8 : 3, spellcheck: "false", placeholder: p.target.label, oninput: () => { advEditDirty = true; } });
-  ta.value = p.target.text;
-  const apply = () => advAct({ op: "act", act: { op: "set", field: p.target.field, text: ta.value } }).then(() => { advEditDirty = false; });
-  ta.onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); apply(); } e.stopPropagation(); };
-  const btn = (label, act, cls = "", tip) => h("button", { class: cls, title: tip, onclick: () => advAct({ op: "act", act }) }, label);
-  const extra = [];
-  if (p.at === "model") {
-    const tools = h("input", { type: "text", class: "adv-in", placeholder: `tools for this call (of ${p.tools.length}), comma separated`, onkeydown: (e) => { e.stopPropagation(); if (e.key === "Enter") advAct({ op: "act", act: { op: "tools", names: tools.value.trim() ? tools.value.split(/[\s,]+/).filter(Boolean) : null } }); } });
-    const steps = h("input", { type: "number", class: "adv-in small", placeholder: `step limit (${p.max})`, onkeydown: (e) => { e.stopPropagation(); if (e.key === "Enter" && steps.value) advAct({ op: "act", act: { op: "steps", n: Number(steps.value) } }); } });
-    extra.push(h("div", { class: "adv-row" }, tools, steps));
-  }
-  if (p.at === "reply") {
-    const calls = h("textarea", { class: "adv-edit", rows: 6, spellcheck: "false", onkeydown: (e) => e.stopPropagation() }); calls.value = p.calls || "[]";
-    extra.push(h("div", { class: "adv-lbl", text: "Tool calls (JSON list of { name, args })" }), calls, h("div", { class: "adv-row" }, h("button", { onclick: () => advAct({ op: "act", act: { op: "calls", json: calls.value } }) }, "Set the tool calls")));
-  }
-  const guard = h("select", { class: "adv-in small", onchange: () => { if (guard.value) { const [g, on] = guard.value.split(":"); advAct({ op: "act", act: { op: "guard", guard: g, on: on === "on" } }); guard.value = ""; } } },
-    h("option", { value: "", text: "Guard…" }), p.guards.flatMap((g) => [h("option", { value: `${g}:off`, text: `${g}: off from now on` }), h("option", { value: `${g}:on`, text: `${g}: on again` })]));
   return h("div", { class: "adv-paused" },
-    h("div", { class: "adv-ph" }, h("span", { class: "adv-badge", text: "⏸ Paused" }), h("b", { text: p.where }), h("span", { class: "muted", text: ` · you can ${p.edit}` })),
-    p.changes ? h("div", { class: "adv-changes", text: `Your changes: ${p.changes}` }) : null,
-    h("div", { class: "adv-lbl", text: p.target.label }), ta,
-    ...extra,
-    h("div", { class: "adv-row" },
-      h("button", { onclick: apply, title: "Ctrl+Enter" }, p.target.field === "reject" ? "Set reject reason" : "Apply change"),
-      p.at === "tool" ? btn("Skip call", { op: "skip" }, "", "The call does not run; the model is told") : null,
-      p.at === "tool" ? btn("Deny", { op: "deny", why: "denied while paused" }, "danger") : null,
-      p.at === "finish" ? btn("Accept now", { op: "accept" }, "", "Accept without the checks") : null,
-      guard, btn("Discard changes", { op: "discard" }, "ghost"),
-      h("span", { class: "grow" }),
-      btn("Go on, pause at next", { op: "next" }, "", "N"), btn("Continue", { op: "continue" }, "primary", "C")));
+    h("div", { class: "adv-ph" }, h("span", { class: "adv-badge", text: "⏸ Paused" }), h("b", { text: p.where }),
+      p.changes ? h("span", { class: "adv-changes", text: `your changes: ${p.changes}` }) : null,
+      p.on ? null : h("button", { class: "ghost tiny", onclick: () => advAct({ op: "end" }) }, "show it")),
+    h("div", { class: "adv-actions" }, p.actions.map((x) => h("button", { class: x.tone || "", title: x.tip, onclick: () => advAct({ op: "action", act: x.act }) }, h("kbd", { text: x.key === "^C" ? "⌃C" : x.key }), " " + x.label))));
 }
 function drawAdvanced() {
   const root = $("advancedRoot");
-  if (!adv) { root.classList.add("hidden"); root.replaceChildren(); document.body.classList.remove("adv-open"); return; }
-  const a = adv, cur = a.list.find((f) => f.i === a.cur);
-  const focused = document.activeElement, keepEdit = advEditDirty && focused && focused.classList.contains("adv-edit") && root.contains(focused);
-  if (keepEdit) { root.querySelector(".adv-svgwrap")?.replaceChildren(advDiagram(a)); return; }       // do not wipe what you are typing
+  if (!adv) { root.classList.add("hidden"); root.replaceChildren(); document.body.classList.remove("adv-open"); advFlow = null; return; }
+  const a = adv, p = a.paused, scroll = root.querySelector(".adv-detail")?.scrollTop ?? 0, sameFrame = root.dataset.at === `${a.cur}:${p?.on ? "w" : ""}`;
   document.body.classList.add("adv-open"); root.classList.remove("hidden");
-  const state = a.paused ? h("span", { class: "adv-chip warn", text: "⏸ paused" }) : a.live ? h("span", { class: `adv-chip ${a.follow ? "ok" : ""}`, text: a.follow ? "● live" : "○ live · End follows" }) : h("span", { class: "adv-chip", text: "saved trace" });
-  const tbtn = (label, body, tip) => h("button", { class: "ghost", title: tip, onclick: () => advAct(body) }, label);
+  const where = a.total ? `chat ${a.chat || "–"}/${a.chats.length} · step ${a.step || "–"} · ${p?.on ? "waiting" : `frame ${a.cur + 1}/${a.total}`}` : "nothing recorded yet";
+  const state = p ? h("span", { class: "adv-chip warn", text: "⏸ paused" }) : a.live ? h("span", { class: `adv-chip ${a.follow ? "ok" : ""}`, text: a.follow ? "● live" : "○ live", title: a.follow ? "Following new frames" : "End follows new frames again" }) : h("span", { class: "adv-chip", text: "saved trace" });
+  const tbtn = (label, body, tip, cls = "ghost") => h("button", { class: cls, title: tip, onclick: () => advAct(body) }, label);
   const timeline = h("div", { class: "adv-timeline", title: "The whole session: click to jump" }, a.timeline.map((b, k) => h("span", { class: `t-${b.tone}${b.here ? " here" : ""}${k && a.timeline[k - 1].chat !== b.chat ? " chat" : ""}`, onclick: () => advAct({ op: "go", i: b.at }) })));
-  const list = h("div", { class: "adv-list" }, a.list.map((f) => h("button", { class: `adv-item t-${f.tone}${f.i === a.cur ? " on" : ""}`, onclick: () => advAct({ op: "go", i: f.i }) },
-    h("span", { class: "n", text: String(f.i + 1) }), h("span", { class: "g", text: (a.boxes.find((b) => b.id === f.box) || {}).glyph || "·" }), h("span", { class: "tt", text: f.title }), h("span", { class: "sm", text: f.summary }))));
-  const detail = h("div", { class: "adv-detail" }, a.total ? a.detail.map(advSection) : h("div", { class: "muted pad", text: a.live ? "Send a message: every step of the run shows up here as it happens." : "This trace is empty." }));
-  root.replaceChildren(h("div", { class: "adv" },
-    h("div", { class: "adv-top" }, h("span", { class: "adv-title" }, h("span", { class: "logo", text: "◆" }), " Advanced"), h("span", { class: "muted", text: a.title }),
-      h("span", { class: "adv-where", text: a.total ? `chat ${a.chat || "–"}/${a.chats.length} · step ${cur?.step || "–"} · frame ${a.cur + 1}/${a.total}` : "nothing recorded yet" }), state,
-      a.next ? h("span", { class: "adv-chip warn", text: "pausing at next point" }) : null, h("span", { class: "grow" }),
-      tbtn("Replay chat", { op: "replay" }, "Feed this chat's recorded replies back through the harness as it is set now: no model calls. Shows what it would do differently (r)"),
-      tbtn("Fork here", { op: "fork" }, "A new chat that starts from exactly what the model saw at this step. Your files stay as they are (F)"),
-      tbtn(a.subagents ? "Subagents pause" : "Subagents run on", { op: "subagents" }, "Whether pauses also stop subagents (u)"),
-      tbtn("Open…", { op: "picker" }, "Open a saved session of this project"), tbtn(a.next ? "Cancel pause at next" : "Pause at next", { op: "pauseNext" }, "Stop at the next pause point, whatever box it is in (.)"), h("button", { class: "ghost", title: "Close (Esc)", onclick: () => advAct({ op: "close" }) }, "✕")),
-    h("div", { class: "adv-svgwrap" }, advDiagram(a)),
+  const item = (f) => h("button", { class: `adv-item t-${f.tone}${!p?.on && f.i === a.cur ? " on" : ""}`, onclick: () => advAct({ op: "go", i: f.i }) },
+    h("span", { class: "n", text: String(f.i + 1) }), h("span", { class: "g", text: (a.boxes.find((b) => b.id === f.box) || {}).glyph || "·" }), h("span", { class: "tt", text: f.title }), h("span", { class: "sm", text: f.summary }));
+  const waiting = p ? h("button", { class: `adv-item t-warn waiting${p.on ? " on" : ""}`, onclick: () => advAct({ op: "end" }) }, h("span", { class: "n" }), h("span", { class: "g", text: "⏸" }), h("span", { class: "tt", text: "Waiting" }), h("span", { class: "sm", text: p.where })) : null;
+  const list = h("div", { class: "adv-list" }, a.list.map(item), waiting);
+  const detail = h("div", { class: "adv-detail" }, a.detail.length ? a.detail.map(advSection) : h("div", { class: "muted pad", text: a.live ? "Send a message: every step of the run shows up here as it happens." : "This trace is empty." }));
+  const parts = [
+    h("div", { class: "adv-top" },
+      h("span", { class: "adv-title" }, h("span", { class: "logo", text: "◆" }), " Advanced"), h("span", { class: "muted adv-name", text: a.title }), h("span", { class: "grow" }),
+      h("span", { class: "adv-where", text: where }), state,
+      h("span", { class: "adv-div" }),
+      tbtn("Replay", { op: "replay" }, "Replay this chat through the harness as it is set now: no model calls; shows what it would do differently (r)"),
+      tbtn("Fork", { op: "fork" }, "New chat from exactly what the model saw at this step; your files stay as they are (F)"),
+      tbtn("Open…", { op: "picker" }, "Open a saved session of this project (o)"),
+      h("button", { class: "ghost icon", title: p ? "The run is paused: continue or stop it first" : "Close (Esc)", disabled: !!p && a.live, onclick: () => advAct({ op: "close" }) }, "✕")),
+    advPipeline(a),
     h("div", { class: "adv-bar" },
-      tbtn("⏮", { op: "home" }, "First (Home)"), tbtn("◀◀ chat", { op: "chat", d: -1 }, "Previous chat (PgUp)"), tbtn("◀ step", { op: "step", d: -1 }, "Previous step ([)"), tbtn("‹", { op: "move", d: -1 }, "Previous frame (←)"),
-      tbtn(a.playing ? "❚❚" : "▶", { op: "play" }, "Play (Space)"),
-      tbtn("›", { op: "move", d: 1 }, "Next frame (→)"), tbtn("step ▶", { op: "step", d: 1 }, "Next step (])"), tbtn("chat ▶▶", { op: "chat", d: 1 }, "Next chat (PgDn)"), tbtn("⏭", { op: "end" }, "Last, and follow (End)"),
-      h("span", { class: "grow" }),
-      h("select", { class: "adv-in small", title: "Show only one box", onchange: (e) => advAct({ op: "filter", box: e.target.value || undefined }) }, h("option", { value: "", text: "Every box" }), a.boxes.map((b) => h("option", { value: b.id, text: `Only ${b.label}`, ...(a.filter === b.id ? { selected: true } : {}) })))),
-    timeline,
-    a.paused ? advPaused(a.paused) : null,
-    h("div", { class: "adv-body" }, list, detail)));
-  advEditDirty = false;
+      h("div", { class: "adv-nav" },
+        tbtn("⏮", { op: "home" }, "First (Home)"), tbtn("« chat", { op: "chat", d: -1 }, "Previous chat (PgUp)"), tbtn("‹ step", { op: "step", d: -1 }, "Previous step ([)"), tbtn("←", { op: "move", d: -1 }, "Previous frame (←)"),
+        tbtn(a.playing ? "❚❚" : "▶", { op: "play" }, a.playing ? "Stop playing (Space)" : "Play: one frame at a time (Space)"),
+        tbtn("→", { op: "move", d: 1 }, "Next frame (→)"), tbtn("step ›", { op: "step", d: 1 }, "Next step (])"), tbtn("chat »", { op: "chat", d: 1 }, "Next chat (PgDn)"), tbtn("⏭", { op: "end" }, "Newest, and follow (End)")),
+      timeline,
+      h("select", { class: "adv-in", title: "Show only one box (f)", onchange: (e) => advAct({ op: "filter", box: e.target.value || undefined }) }, h("option", { value: "", text: "Every box" }), a.boxes.map((b) => h("option", { value: b.id, text: `Only ${b.label}`, ...(a.filter === b.id ? { selected: true } : {}) })))),
+    p ? advPaused(p) : h("div", { class: "adv-slot" }),
+    h("div", { class: "adv-body" }, list, detail),
+    h("div", { class: "adv-foot", text: ADV_NAV })];
+  let shell = root.firstElementChild;
+  if (!shell || !shell.classList.contains("adv")) { shell = h("div", { class: "adv" }); root.replaceChildren(shell); }
+  const kids = [...shell.children];
+  parts.forEach((el, k) => { if (kids[k] === el) return; if (kids[k]) kids[k].replaceWith(el); else shell.append(el); });
+  root.dataset.at = `${a.cur}:${p?.on ? "w" : ""}`;
+  advRails(a);
+  if (sameFrame) root.querySelector(".adv-detail").scrollTop = scroll;
   root.querySelector(".adv-item.on")?.scrollIntoView({ block: "nearest" });
 }
 document.addEventListener("keydown", (e) => {
   if (!adv || $("modalRoot").children.length) return;
   const t = e.target; if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.tagName === "SELECT")) return;
   const k = e.key, go = (body) => { e.preventDefault(); e.stopPropagation(); advAct(body); };
+  const act = adv.paused && adv.live && !e.metaKey && !e.altKey && adv.paused.actions.find((x) => (x.key === "^C" ? e.ctrlKey && k === "c" : !e.ctrlKey && x.key === k));
+  if (act) return go({ op: "action", act: act.act });
+  if (e.ctrlKey || e.metaKey) return;
   if (k === "Escape") go({ op: "close" }); else if (k === "ArrowLeft") go({ op: "move", d: -1 }); else if (k === "ArrowRight") go({ op: "move", d: 1 });
   else if (k === "[") go({ op: "step", d: -1 }); else if (k === "]") go({ op: "step", d: 1 }); else if (k === "PageUp") go({ op: "chat", d: -1 }); else if (k === "PageDown") go({ op: "chat", d: 1 });
-  else if (k === "r") go({ op: "replay" }); else if (k === "F") go({ op: "fork" }); else if (k === "u") go({ op: "subagents" });
+  else if (k === "r") go({ op: "replay" }); else if (k === "F") go({ op: "fork" }); else if (k === "u") go({ op: "subagents" }); else if (k === "o") go({ op: "picker" });
   else if (k === "Home") go({ op: "home" }); else if (k === "End") go({ op: "end" }); else if (k === " ") go({ op: "play" }); else if (k === ".") go({ op: "pauseNext" });
-  else if (adv.paused && (k === "c" || k === "C")) go({ op: "act", act: { op: "continue" } }); else if (adv.paused && (k === "n" || k === "N")) go({ op: "act", act: { op: "next" } });
 }, true);

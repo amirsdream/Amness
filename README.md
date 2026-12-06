@@ -84,23 +84,23 @@ More screenshots (subagents, the loop view, themes) are in the [step-by-step gui
 
 ## Advanced mode: see and pause every step
 
-Normal use stays simple. When you want to look inside, `/advanced` (or **Inspect → Advanced**) shows the session as eight boxes: **You → Hooks → Context → Model → Tools → Guards → Finish → Answer**. The box that is running lights up, and an arrow shows where the run came from.
+Normal use stays simple. When you want to look inside, `/advanced` (or **Inspect → Advanced**) shows the session as eight boxes in a row: **You → Hooks → Context → Model → Tools → Guards → Finish → Answer**. The box that is running lights up. A dot moves from box to box as the run goes on, and a curved line from **Guards** back to **Model** shows the loop to the next step.
 
-<p align="center"><img src="docs/images/advanced-terminal.png" alt="The Advanced view in the terminal: the eight boxes, the session timeline, a run paused at Finish with your change, the list of frames and the details" width="900"></p>
+<p align="center"><img src="docs/images/advanced-terminal.png" alt="The Advanced view in the terminal: the boxes with the dot on Tools, the run paused before sh with the arguments edited to npm test, the actions, the frames and the Waiting row" width="900"></p>
 
-This is a real run (`gpt-6-luna`, 7 model calls, about $0.0004). A pause on **Finish** stopped the model's first finish, and the reason you typed sent it back to run the test once more.
+Here a pause on **Tools** stopped the run before `sh` ran `npm test -- --watch`. The arguments were changed to `npm test`, and `c` lets the run go on. (A scripted run, made for the picture.)
 
 - **Step through everything.** `←` `→` one frame, `[` `]` one loop step, `PgUp` `PgDn` one chat, `Space` to play. Click a box to jump to the next time it ran. The timeline marks warnings and errors.
 - **Full details.** Each exact request (system prompt, messages, tools), the thinking, the reply and its tokens, tool arguments and results, diffs, what each hook got and returned, and why a guard or the finish gate stepped in.
-- **Pause and change.** Put a pause on Model, Tools or Finish (`b`, or the pause dot in the desktop app). While the run waits you can add a note to the model, limit its tools, change the step limit, switch a guard off, edit the reply or its tool calls, edit a call's arguments, skip or deny it, edit a result, or reject or accept a finish. Subagents pause too, one at a time. Your changes still go through the permission checks.
+- **Pause and change.** Put a pause on Model, Tools or Finish (`b`, or the `⏸` button in the desktop app). It stops before each call, like a debugger: `c` continues, `n` steps to the very next point. The **Waiting** row shows what is about to happen. While the run waits you can add a note to the model, limit its tools, change the step limit, switch a guard off, edit the reply or its tool calls, edit a call's arguments, skip or deny it, edit a result, or reject or accept a finish. Subagents pause too, one at a time. Your changes still go through the permission checks.
 - **Replay and fork.** `r` replays a chat through the harness as it is set now, with no model calls, and shows what it would do differently. `F` starts a new chat from exactly what the model saw at that step.
 - **Older sessions.** `/advanced list` opens any saved session of the project.
 
-The desktop app has the same view, with buttons and an editor in place:
+The desktop app has the same view and the same actions, as buttons with their keys:
 
-<p align="center"><img src="docs/images/advanced.png" alt="The Advanced view in the desktop app: the Tools box paused, the result open for editing, the frame list and the details" width="900"></p>
+<p align="center"><img src="docs/images/advanced.png" alt="The Advanced view in the desktop app: the boxes in one row with the loop under them, the run paused before edit_file, the actions, the Waiting row and the arguments it is about to use" width="900"></p>
 
-Full recording (each request, the thinking, diffs, hook runs) is on while the view is open, or always with `/set fullTrace on`. On 84 recorded sessions it made traces 1.6 times larger. Traces are kept under 200 MB per project (`/set traceLimitMb <n>`). Details: [Advanced](docs/advanced.md).
+Full recording (each request, the thinking, diffs, hook runs) is on while the view is open or a pause is set, or always with `/set fullTrace on`. On 84 recorded sessions it made traces 1.6 times larger. Traces are kept under 200 MB per project (`/set traceLimitMb <n>`). Details: [Advanced](docs/advanced.md).
 
 ## Examples
 
