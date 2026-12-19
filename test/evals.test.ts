@@ -62,6 +62,18 @@ test("variantNames: presets expand, bad names are rejected", () => {
   assert.throws(() => harnessVariant(m, "nonsense"), /unknown variant/); assert.throws(() => harnessVariant(m, "full-bogus"), /unknown guard/);
 });
 
+test("steps: variants set a fixed limit (steps:<n>) or a lower limit plus one extension while the run makes progress (steps:<x>+<y>)", async () => {
+  const m: Model = async () => ({ role: "assistant", content: "x" }); assert.throws(() => harnessVariant(m, "steps:lots"), /unknown step setting/);
+  const run = async (name: string) => {
+    let i = 0; const d = mkdtempSync(join(tmpdir(), "amness-steps-")); for (let k = 0; k < 12; k++) writeFileSync(join(d, `f${k}.txt`), `${k}\n`);
+    const reader: Model = async () => ({ role: "assistant", content: null, tool_calls: [{ id: `s${++i}`, function: { name: "read_file", arguments: JSON.stringify({ path: `f${i}.txt` }) } }] });
+    return harnessVariant(reader, name).run({ name: "c", task: "read the files", files: {}, check: "true" }, d);
+  };
+  const fixed = await run("steps:4"), ext = await run("steps:4+2");
+  assert.equal(fixed.steps, 4); assert.equal(fixed.events?.extend ?? 0, 0);
+  assert.equal(ext.steps, 6); assert.equal(ext.events?.extend, 1);
+});
+
 test("end to end: variants run through the real harness with a scripted model, are judged by the held-out check, and report guard events", async () => {
   const c = builtinCases.find((x) => x.name === "off-by-one")!;
   let id = 0;

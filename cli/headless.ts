@@ -62,14 +62,16 @@ export const HELP = `usage: amness run [flags] "task"
   --ladder <ref,ref,…> the recovery ladder: models cheapest first; the run starts at --ladder-start (default 0), reflects, starts again
                        from a note, or moves up a model when trouble adds up, and back down after a clean stretch
   --fallback <ref>     answer from this model when the main one is overloaded or unreachable      --router   route exploration steps to --cheap-model when it pays off
+  --extend             at the step limit, one extension of half the limit while the run still makes measurable progress (not measured yet)
+  --extend-by <n>      the same, with n more steps (implies --extend); compare with: amness eval --variants steps:30,steps:20+10
   --max-steps <n>      most model turns (default 40)        --context-window <tokens>   the model's window (8192 for a small local model); default: learned from the provider
   -                    as the task: read it from standard input (useful on Windows, where quoting a long task is painful)
 exit code: 0 finished, 1 not finished, 2 usage/config error`;
 
 /** The options of `amness run` (keep in step with HELP). Anything else in the arguments is the task. */
 export const VALUE_FLAGS = new Set(["--cwd", "--mcp-config", "--verify", "--check", "--bundle", "--export", "--trace", "--sandbox", "--sandbox-engine", "--provider", "--model", "--base-url", "--effort", "--api", "--best-of", "--parts", "--image", "--max-tokens",
-  "--server", "--add-dir", "--max-steps", "--context-window", "--max-time", "--off", "--plugin", "--tool-choice", "--thinking-budget", "--request", "--local-weight", "--explore-model", "--compact-model", "--review-model", "--cheap-model", "--approve-model", "--quarantine-model", "--advisor-model", "--fallback", "--ladder", "--ladder-start"]);   // --live takes an optional port: it is read on its own, before the task
-export const BOOL_FLAGS = new Set(["--trust-project", "--strict-mcp-config", "--no-mcp", "--trust-hooks", "--review", "--approval-reviewer", "--yes", "--json", "--no-memory", "--plans", "--cache", "--best-of-all", "--quarantine", "--keep-thinking", "--router", "--subagents", "--explore-ranges", "--stable-tools", "--early-handoff", "--background", "--here", "--no-web"]);
+  "--server", "--add-dir", "--max-steps", "--context-window", "--max-time", "--off", "--plugin", "--tool-choice", "--thinking-budget", "--request", "--local-weight", "--explore-model", "--compact-model", "--review-model", "--cheap-model", "--approve-model", "--quarantine-model", "--advisor-model", "--fallback", "--ladder", "--ladder-start", "--extend-by"]);   // --live takes an optional port: it is read on its own, before the task
+export const BOOL_FLAGS = new Set(["--trust-project", "--strict-mcp-config", "--no-mcp", "--trust-hooks", "--review", "--approval-reviewer", "--yes", "--json", "--no-memory", "--plans", "--cache", "--best-of-all", "--quarantine", "--keep-thinking", "--router", "--subagents", "--explore-ranges", "--stable-tools", "--early-handoff", "--background", "--here", "--no-web", "--extend"]);
 
 export async function runHeadless(argv: string[]): Promise<number> {
   if (argv.includes("--help") || argv.includes("-h")) { console.log(HELP); return 0; }       // asking for help must never start a model run
@@ -180,14 +182,15 @@ export async function runHeadless(argv: string[]): Promise<number> {
   const subagents = bool("--subagents") || !!wired.roles.explore;
   const usage = { prompt: 0, completion: 0, cached: 0, requests: 0 };              // every model request, subagents included, for the result line (benchmarks read it)
   const contextWindow = Number(val("--context-window")) || windowFor(cfg) || await detectWindow({ provider: cfg.provider, baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, model: cfg.model });
+  const extendBy = Number(val("--extend-by")) || 0, extend = extendBy > 0 ? Math.floor(extendBy) : bool("--extend") || undefined;
   const maxSteps = Number(val("--max-steps")) || prof.maxSteps || undefined, sandbox = (val("--sandbox") as "off" | "workspace" | "strict" | undefined) ?? cfg.sandbox;
   // The settings in effect, as the first line of --json: an evaluation records what it really ran (version, guards, limits), not only what it asked for.
   if (json) console.log(JSON.stringify({ kind: "config", version: VERSION, provider: cfg.provider, model: cfg.model, baseUrl: cfg.baseUrl ?? null, effort: cfg.effort ?? null, contextWindow: contextWindow ?? null,
-    maxSteps: maxSteps ?? 40, maxTime: maxTime || null, guardsOff: off, guardsOn: GUARD_NAMES.filter((g) => !off.includes(g)), toolChoice: toolChoice ?? "auto", thinkingBudget: thinkingBudget ?? null, keepThinking: !!keepThinking, request: request ?? null,
+    maxSteps: maxSteps ?? 40, extend: extend ?? null, maxTime: maxTime || null, guardsOff: off, guardsOn: GUARD_NAMES.filter((g) => !off.includes(g)), toolChoice: toolChoice ?? "auto", thinkingBudget: thinkingBudget ?? null, keepThinking: !!keepThinking, request: request ?? null,
     profile: { sources: profSources, stagnationTurns: prof.stagnationTurns ?? null, contextBudget: prof.contextBudget ?? null }, sandbox: sandbox ?? null, plugins: loadedPlugins.plugins.map((p) => p.name ?? "plugin"),
     roles: wired.labels, tier: wired.model.card?.tier ?? null, router: !!cfg.router, subagents, verify: verify ?? null, memory: !noMemory, quarantine: !!(bool("--quarantine") || cfg.quarantine),
     harnessCard: harnessCard({ version: VERSION, model: { provider: cfg.server ? `server:${cfg.server}` : cfg.provider, id: cfg.model, tier: wired.model.card?.tier, window: contextWindow ?? null, profileSources: profSources }, roles: wired.labels, router: !!cfg.router, fallback: wired.labels.fallback,
-      maxSteps: maxSteps ?? 40, maxTime: maxTime || null, maxTokens, off, toolChoice: toolChoice ?? "auto", textToolCalls: !!wired.model.card?.caps?.textToolCalls, thinkingBudget: thinkingBudget ?? null, keepThinking: !!keepThinking, subagents, plugins: loadedPlugins.plugins.map((p) => p.name ?? "plugin"),
+      maxSteps: maxSteps ?? 40, extend, maxTime: maxTime || null, maxTokens, off, toolChoice: toolChoice ?? "auto", textToolCalls: !!wired.model.card?.caps?.textToolCalls, thinkingBudget: thinkingBudget ?? null, keepThinking: !!keepThinking, subagents, plugins: loadedPlugins.plugins.map((p) => p.name ?? "plugin"),
       sandbox: sandbox ?? null, sandboxEngine: cfg.sandboxEngine ?? null, quarantine: !!(bool("--quarantine") || cfg.quarantine), verify: verify ?? null, review: bool("--review"), approvalReviewer: bool("--approval-reviewer"), earlyHandoff: bool("--early-handoff") || !!cfg.harness?.earlyHandoff, trace: !!tracer, memory: !noMemory, web: bool("--no-web") ? null : searchFor(cfg).engine }) }));
   const agent = createCodeAgent({
     web: bool("--no-web") ? false : searchFor(cfg),
@@ -195,7 +198,7 @@ export async function runHeadless(argv: string[]): Promise<number> {
     dirs: addDirs.length ? () => addDirs : undefined,
     plans: bool("--plans") || cfg.plans || undefined,
     contextWindow,
-    maxSteps, off: off.length ? off : undefined, toolChoice: toolChoiceFlag, thinkingBudget: thinkingBudgetFlag, request: requestFlag, keepThinking: keepThinkingFlag, quarantine: bool("--quarantine") || cfg.quarantine ? (wired.quarantine ? quarantineReader(wired.quarantine) : true) : undefined, stagnationTurns: prof.stagnationTurns, contextBudget: prof.contextBudget, signal: stop.signal, inbox: () => steer.splice(0),
+    maxSteps, extend, off: off.length ? off : undefined, toolChoice: toolChoiceFlag, thinkingBudget: thinkingBudgetFlag, request: requestFlag, keepThinking: keepThinkingFlag, quarantine: bool("--quarantine") || cfg.quarantine ? (wired.quarantine ? quarantineReader(wired.quarantine) : true) : undefined, stagnationTurns: prof.stagnationTurns, contextBudget: prof.contextBudget, signal: stop.signal, inbox: () => steer.splice(0),
     model, models: wired.roles, modelById: (id) => wired.byRef(id), cwd, verify, plugins: loadedPlugins.plugins.length ? loadedPlugins.plugins : undefined, check, approve, record: !!tracer || undefined, sandbox, review: bool("--review") || undefined, approvalReviewer: bool("--approval-reviewer") ? (wired.approve ? { model: wired.approve } : true) : undefined, hooks: ((h) => { if (!trustHooks && projectConfigFingerprint(cwd)) console.error("note: ignoring the project's hooks and allow rules (pass --trust-project to use them)"); return h.count() ? h : undefined; })(Hooks.load(cwd, { trustProject: trustHooks })), rules: Permissions.load(cwd, { trustProject: trustHooks }), budget, memory: noMemory ? false : undefined, meta: { provider: cfg.provider, model: cfg.model },
     onEvent: (e: Event) => { if (e.kind === "turn") { usage.prompt += e.prompt; usage.completion += e.completion; usage.cached += e.cached; usage.requests++; } live?.onEvent(e); tracer?.event(e); if (json) console.log(JSON.stringify(e)); else { const l = formatEvent(e); if (l) console.error(l); } },
   });

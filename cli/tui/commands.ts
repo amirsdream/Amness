@@ -491,7 +491,7 @@ export function buildCommands(): Cmd[] {
       }
       a.startEditing(n);
     } },
-    { name: "harness", help: "the agent loop's settings: guards on or off, step limit, no-progress limit, context budget", args: "[on|off <guard> · steps <n> · stagnation <n> · budget <chars> · rewrites on|off · early on|off · reset]", run: async (a, arg) => {
+    { name: "harness", help: "the agent loop's settings: guards on or off, step limit, no-progress limit, context budget", args: "[on|off <guard> · steps <n> · stagnation <n> · budget <chars> · rewrites on|off · early on|off · extend on|off|<n> · reset]", run: async (a, arg) => {
       const h = { ...(a.cfg.harness ?? {}) }, words = arg.trim().split(/\s+/).filter(Boolean), save = (msg: string) => { a.cfg.harness = h; a.saveConfig(); a.buildAgent(); a.say(msg, dim); };
       const offSet = new Set(h.off ?? []), num = (v: string | undefined, min: number) => { const n = Number(String(v ?? "").replace(/k$/i, "000")); return Number.isFinite(n) && n >= min ? Math.round(n) : undefined; };
       if (words[0] === "on" || words[0] === "off") {
@@ -506,8 +506,13 @@ export function buildCommands(): Cmd[] {
       }
       if (words[0] === "rewrites") { h.governRewrites = words[1] === "on" || undefined; return void save(`cost-aware rewrites ${h.governRewrites ? "on" : "off"}`); }
       if (words[0] === "early") { h.earlyHandoff = words[1] === "on" || undefined; return void save(`early handoff ${h.earlyHandoff ? "on" : "off"}`); }
+      if (words[0] === "extend") {
+        const v = words[1] === "on" ? true : words[1] === "off" ? undefined : num(words[1], 1); if (v === undefined && words[1] !== "off") return void a.say("usage: /harness extend on|off|<steps> (on = half the step limit)", red);
+        h.extend = v; if (h.extend === undefined) delete h.extend;
+        return void save(`step extension ${v === undefined ? "off" : `on: one extension of ${harnessView({ harness: h }, a.profile.profile).extend} steps while the run makes progress (not measured yet)`}`);
+      }
       if (words[0] === "reset") { a.cfg.harness = undefined; a.saveConfig(); a.buildAgent(); return void a.say("harness settings back to the defaults", dim); }
-      if (words.length) return void a.say("usage: /harness [on|off <guard> · steps <n> · stagnation <n> · budget <chars> · rewrites on|off · early on|off · reset]", red);
+      if (words.length) return void a.say("usage: /harness [on|off <guard> · steps <n> · stagnation <n> · budget <chars> · rewrites on|off · early on|off · extend on|off|<n> · reset]", red);
       for (;;) {                                                                    // no arguments: an interactive list, changed one item at a time
         const v = harnessView(a.cfg, a.profile.profile);
         const pick = await a.pick<string>("Harness   ● on   ○ off", [
@@ -517,10 +522,12 @@ export function buildCommands(): Cmd[] {
           { label: `Context budget: ${v.contextBudget.toLocaleString()} characters`, value: "n:budget", hint: "when old tool output starts to be shortened (when no context window is known)" },
           { label: `${v.governRewrites ? "●" : "○"} Cost-aware rewrites`, value: "rewrites", hint: "shorten old output only when it saves more than the lost cache costs (not measured to help)" },
           { label: `${v.earlyHandoff ? "●" : "○"} Early handoff`, value: "early", hint: "write the handoff note in the background from 70% full, so the run does not wait for it (not measured to help)" },
+          { label: `${v.extend ? "●" : "○"} Step extension${v.extend ? `: +${v.extend}` : ""}`, value: "extend", hint: "at the step limit, one extension while the run still makes progress (not measured yet)" },
           { label: "Reset to the defaults", value: "reset" },
         ]);
         if (!pick) return;
         if (pick.startsWith("g:")) { const name = pick.slice(2), cur = v.guards.find((g) => g.name === name)!; await a.runCommand(`/harness ${cur.on ? "off" : "on"} ${name}`); continue; }
+        if (pick === "extend") { await a.runCommand(`/harness extend ${v.extend ? "off" : "on"}`); continue; }
         if (pick === "rewrites") { await a.runCommand(`/harness rewrites ${v.governRewrites ? "off" : "on"}`); continue; }
         if (pick === "early") { await a.runCommand(`/harness early ${v.earlyHandoff ? "off" : "on"}`); continue; }
         if (pick === "reset") { await a.runCommand("/harness reset"); continue; }

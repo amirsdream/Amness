@@ -6,7 +6,7 @@ import { Tracer, type TraceLine } from "./trace.ts";
 import { estimateTokens } from "./context.ts";
 
 export type TraceRun = { messages: Message[]; models: Message[]; results: Map<string, string[]>; tools: string[]; lines: TraceLine[] };
-const SIGNIFICANT = new Set(["nudge", "loop", "repair", "rejected", "denied", "hook", "trim", "cachebreak", "review", "audit", "finish", "aborted", "budget", "rollover", "tools", "steer"]);
+const SIGNIFICANT = new Set(["nudge", "extend", "loop", "repair", "rejected", "denied", "hook", "trim", "cachebreak", "review", "audit", "finish", "aborted", "budget", "rollover", "tools", "steer"]);
 
 /** Split a JSONL trace into runs (one per `run` event). Events of subagents are ignored: they are not regenerated. */
 export function readTrace(file: string): TraceRun[] {

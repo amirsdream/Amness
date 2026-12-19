@@ -130,3 +130,40 @@ test("loop guard: cycles of 2-4 different calls are caught, reordered or re-spac
   const quiet: any[] = []; await createHarness({ model: scripted(...[1, 2, 3, 4, 5].flatMap((i) => [call(["flip", { to: "v" + i }]), call(["t", {}])])).model, tools: [t, flip], maxSteps: 14, onEvent: (e) => quiet.push(e) }).run("x");
   assert.ok(!quiet.some((e) => e.kind === "loop"), JSON.stringify(quiet.filter((e) => e.kind === "loop")));
 });
+
+// Step extension (Options.extend): one extension at the limit while one of the last 3 turns made measurable progress.
+const reader = () => defineTool({ name: "read_file", description: "", schema: obj, readOnly: true, run: (a: any) => `contents of ${a.path}` });
+const noop = () => defineTool({ name: "noop", description: "", schema: obj, run: () => "ok" });
+const reads = (k: number) => Array.from({ length: k }, (_, i) => call(["read_file", { path: `f${i}.ts` }]));
+
+test("extend: progress near the limit gives one extension, the wrap-up note moves, and the run stops at the new limit", async () => {
+  const events: any[] = [], { model, seen } = scripted(...reads(30));
+  const r = await createHarness({ model, tools: [reader()], maxSteps: 8, extend: true, stagnationTurns: 0, onEvent: (e) => events.push(e) }).run("x");
+  assert.equal(r.stopped, "maxSteps"); assert.equal(r.steps, 12); assert.equal(seen.length, 12);
+  const ext = events.filter((e) => e.kind === "extend"); assert.equal(ext.length, 1); assert.equal(ext[0].from, 8); assert.equal(ext[0].to, 12); assert.match(ext[0].reason, /read something new/);
+  assert.equal(events.filter((e) => e.kind === "phase").at(-1).max, 12);
+  const users = r.messages.filter((m) => m.role === "user").map((m) => m.content ?? "");
+  assert.equal(users.filter((u) => /4 more steps \(limit 12\)/.test(u)).length, 1);
+  assert.equal(users.filter((u) => /You have 3 steps left/.test(u)).length, 2);                                  // at step 6 of 8, and again at step 10 of 12
+  assert.equal(events.filter((e) => e.kind === "nudge" && e.detail === "step limit near").length, 2);
+});
+
+test("extend: a number of steps is added once, never twice", async () => {
+  const events: any[] = [], { model } = scripted(...reads(30));
+  const r = await createHarness({ model, tools: [reader()], maxSteps: 4, extend: 3, stagnationTurns: 0, onEvent: (e) => events.push(e) }).run("x");
+  assert.equal(r.steps, 7); assert.equal(r.stopped, "maxSteps"); assert.deepEqual(events.filter((e) => e.kind === "extend").map((e) => [e.from, e.to]), [[4, 7]]);
+});
+
+test("extend: no progress in the last 3 turns stops at the old limit, as today", async () => {
+  const events: any[] = [], { model } = scripted(...reads(3), ...Array.from({ length: 20 }, (_, i) => call(["noop", { i }])));
+  const r = await createHarness({ model, tools: [reader(), noop()], maxSteps: 8, extend: true, stagnationTurns: 0, onEvent: (e) => events.push(e) }).run("x");
+  assert.equal(r.stopped, "maxSteps"); assert.equal(r.steps, 8); assert.equal(events.filter((e) => e.kind === "extend").length, 0);
+  assert.ok(!r.messages.some((m) => m.role === "user" && /step limit is raised/.test(m.content ?? "")));
+});
+
+test("extend: off by default, so a run that is still making progress stops at its limit", async () => {
+  const events: any[] = [], { model } = scripted(...reads(30));
+  const r = await createHarness({ model, tools: [reader()], maxSteps: 8, stagnationTurns: 0, onEvent: (e) => events.push(e) }).run("x");
+  assert.equal(r.stopped, "maxSteps"); assert.equal(r.steps, 8); assert.equal(events.filter((e) => e.kind === "extend").length, 0);
+  assert.equal(r.messages.filter((m) => m.role === "user" && /You have 3 steps left/.test(m.content ?? "")).length, 1);
+});

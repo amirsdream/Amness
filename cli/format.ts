@@ -22,6 +22,7 @@ export function formatEvent(e: Event & { agent?: string }): string {
     case "ladder": return `${who}${yellow("⇅ ladder")} ${dim(`${e.action}${e.from !== e.to ? ` ${e.from} → ${e.to}` : ""} (${one(e.reason, 70)})`)}`;
     case "takeover": return `${who}${yellow("↩ takeover")} ${dim(`${e.role} on ${e.model} failed (${one(e.reason, 60)}); the main agent does it${e.count >= 2 ? `; ${e.role} now runs on the main model` : ""}`)}`;
     case "repair": return `${who}${yellow("⚒ repair")} ${dim((e.fixed ? "tool call corrected and run: " : "invalid tool call → error returned to model: ") + one(e.detail, 70))}`;
+    case "extend": return `${who}${yellow("⤢ step limit")} ${dim(`raised once: ${e.from} → ${e.to} (still making progress: ${one(e.reason, 60)})`)}`;
     case "loop": return `${who}${yellow("∞ loop guard")} ${dim("repeated identical call refused")}`;
     case "rejected": return `${who}${yellow("⛔ finish rejected")} ${dim(one(e.detail, 80))}`;
     case "denied": return `${who}${red("⊘ denied")} ${dim(e.detail)}`;

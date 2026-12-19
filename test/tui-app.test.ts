@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { KEY, call, gate, plain, rig, say, sleep } from "./helpers/apprig.ts";
+import { loopData, newPanelState } from "../cli/tui/panel.ts";
 
 const count = (hay: string, needle: string) => hay.split(needle).length - 1;
 
@@ -871,4 +872,17 @@ test("step numbers start again at 1 for every question: the LOOP panel counts th
   await t.submit("second question"); while (t.app.running) await sleep(10);
   assert.deepEqual(t.app.trace.map((s) => s.n), [1, 2, 1], "the second run starts at step 1");
   await t.key(KEY.ctrlD); await t.app.done;
+});
+
+test("step extension: /harness extend on raises the limit once while the run makes progress; the LOOP panel cap shows the new limit", async () => {
+  const files = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`f${i}.txt`, `file ${i}\n`]));
+  const t = rig(Array.from({ length: 8 }, (_, i) => call("read_file", { path: `f${i}.txt` })), { files, cfg: { harness: { maxSteps: 4 } } }); await t.start();
+  await t.submit("/harness extend on"); assert.ok(await t.until(() => t.has(/step extension on: one extension of 2 steps/)));
+  assert.equal(t.app.cfg.harness?.extend, true);
+  await t.submit("read the files");
+  assert.ok(await t.until(() => t.idle() && t.has(/maximum number of steps/)));
+  assert.ok(t.has(/step limit raised once: 4 → 6/), t.text());
+  assert.equal(t.seen.length, 6); assert.equal(t.app.phase?.max, 6);
+  assert.equal(loopData(t.app, newPanelState(), Date.now())?.cap, 6);
+  await t.key(KEY.ctrlD);
 });

@@ -68,6 +68,7 @@ export const KIND: Record<string, ((l: TraceLine) => Pick<Frame, "box" | "title"
   loop: (l) => ({ box: "guards", title: "Loop guard", summary: one(l.detail), tone: "warn" }),
   budget: (l) => ({ box: "guards", title: "Budget", summary: one(l.detail), tone: "warn" }),
   repair: (l) => ({ box: "guards", title: l.fixed ? "Call corrected" : "Call sent back", summary: one(l.detail), tone: "warn" }),
+  extend: (l) => ({ box: "guards", title: "Step limit raised", summary: `${l.from} → ${l.to}: ${one(l.reason, 80)}`, tone: "warn" }),
   ladder: (l) => ({ box: "guards", title: `Ladder ${l.action}`, summary: `${l.from} → ${l.to}: ${one(l.reason, 80)}`, tone: "warn" }),
   takeover: (l) => ({ box: "guards", title: "Takeover", summary: `${l.role} on ${l.model}: ${one(l.reason, 80)}`, tone: "warn" }),
   rejected: (l) => ({ box: "finish", title: "Finish rejected", summary: one(l.detail), tone: "warn" }),
