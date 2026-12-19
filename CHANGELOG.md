@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.1 (2026-12-19)
 
 - **Yolo from the keyboard during a run** (terminal). `/mode yolo` was refused while the model was working ("finish or interrupt before running commands"), and shift+tab never reached yolo. Now `/mode` works during a run, and shift+tab cycles ask, auto-edit, plan, yolo. The safety floor still asks in yolo.
 
