@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The no-progress guard sees work on a running program, and still stops a restart loop.** New output from a probe (`curl`, a script run, `sh_read` of a background process) now counts as progress, at most 6 times per run. Amness ignores times, process ids and random tokens, so the same answer again does not count. The first start of a background command counts once (at most 3); a restart of the same command does not. A command that failed before and now succeeds, like `manage.py check`, counts once (at most 4). The note and the stop message now say in plain words what the run did, not only files edited and failing tests. Not measured.
 - **Yolo works in the middle of a run** (terminal and desktop). Switching to yolo while an approval question was open left the run stuck on that question, and calls already waiting still asked. Now the switch answers the open question, waiting calls go through, and every approval question offers "Yes, and stop asking: yolo mode" (in the terminal, keys go to the question while it is open, so this is how you switch there). Switching to acceptEdits answers an open edit question the same way. The safety floor still asks in yolo, and so does the plan question.
 
 ## 0.14.0 (2026-12-19)

@@ -875,7 +875,7 @@ The idea comes from recent work on starting compaction before the context is ful
 
 **What it is.** Every run has a step limit: the most model turns it may take (60 in the chat, 40 for a task). When a run reaches it, it stops, even when it was about to finish. With the step extension on, a run that reaches its limit gets one extension, but only when it is still making progress. The extra steps are half the limit by default (60 becomes 90), or a number you choose. There is never a second extension.
 
-**The rule.** "Progress" is what the no-progress guard measures, never what the model says: a first or a new change to a file, fewer failing tests or build errors, a check that passes after a change, a file read for the first time, or a new web search or page. When at least one of the last 3 turns before the limit made progress, the run gets the extension. When none did, it stops at the old limit, as it does today.
+**The rule.** "Progress" is what the no-progress guard measures, never what the model says: a first or a new change to a file, fewer failing tests or build errors, a check that passes after a change, a file read for the first time, a new web search or page, new output from a running program, the first start of a background program, or a failing command that now succeeds. When at least one of the last 3 turns before the limit made progress, the run gets the extension. When none did, it stops at the old limit, as it does today.
 
 **What you see.** A line "step limit raised once: 60 → 90" in the terminal and in the desktop, and the LOOP panel shows the new limit. The model gets one short message that says how many steps it has now. The "3 steps left" reminder moves to 3 steps before the new limit.
 

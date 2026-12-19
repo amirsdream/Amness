@@ -166,12 +166,19 @@ A *guard* watches the loop. You can switch each one off with the `off` option (s
 - A file is edited for the first time.
 - An edit adds a change that is not the undo of an earlier edit.
 - The agent reads a file or folder it has not read before (counted at most 15 times per run). Reading the same file again through another command (`read_file`, then `xxd`, then `od -c`) is not new.
+- A running program shows new output (counted at most 6 times per run). This is a probe: `curl`, `wget` or another HTTP client, a script run with `node`, `python` and similar, or `sh_read` of a background process. Amness takes out the parts that change on every run (times, dates, durations, process ids, long numbers, random tokens, colours). The same answer again is not new, even from a different command.
+- A background program starts with a command for the first time (`sh_start`, at most 3 per run). Starting the same command again is a restart, not progress.
+- A command that failed before now exits with 0, for example `python manage.py check` (at most 4 per run, once per command). File reads like `grep` do not count here, because their exit code only says "no match".
+
+These caps keep a loop visible. An agent that restarts the same server and runs the same `curl` again gets nothing for it, so it is still told to reflect and then stopped.
 
 When files were edited and a check passed after the latest edit, the note after 8 turns tells the agent to finish if the task is done, instead of asking it to try another approach.
 
 The model's own confidence counts for nothing.
 
 **How to tune it.** Set `stagnationTurns` (default 8; the stop comes at 8 plus half of 8, which is 12). Set it to `0`, or use `off: ["stagnation"]`, to switch it off. Tested in `test/progress.test.ts`.
+
+The note and the stop message say what the run did so far in plain words, for example "so far: 0 files edited, 2 new program outputs seen, 1 background program started; no test or check has been run".
 
 **Limits.** The count is read from text output. If a tool prints failures in a format Amness does not know, it falls back to the exit code and counts 1 failure.
 
