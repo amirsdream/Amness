@@ -66,6 +66,7 @@ export * from "./hardcases.ts";
 export * from "./ratelimit.ts";
 export * from "./plugins.ts";
 export * from "./strategies.ts";
+export * from "./styles.ts";
 export * from "./metrics.ts";
 export * from "./chaos.ts";
 export * from "./prompts.ts";

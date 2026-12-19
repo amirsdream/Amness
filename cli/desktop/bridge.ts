@@ -39,7 +39,7 @@ export type DialogView =
   | { id: number; kind: "tools"; title: string; groups: { id: string; label: string; kind: string; tools: { name: string; description: string; tokens: number; state: string; def: string }[] }[] };
 
 export type StateView = {
-  version: string; cwd: string; project: string; provider: string; providerLabel: string; model: string; mode: string; ready: boolean;
+  version: string; cwd: string; project: string; provider: string; providerLabel: string; model: string; mode: string; /** the work style (/style): interactive or agentic */ style: string; ready: boolean;
   running: boolean; runStart: number; runTokens: number; runSeries: number[]; phase?: { phase: string; step: number; max: number; n?: number };
   thinking: string; queued: string[]; session: { id: string; title: string; turns: number }; vim: boolean; sidebar: SidebarData;
   /** chats that keep working while another one is shown (the shown one is marked current) */ live: LiveView[];
@@ -227,7 +227,7 @@ export class DesktopBridge {
   state(): StateView {
     const a = this.app, now = Date.now(), sidebar = sidebarData(a, this.panel, this.theme, now);
     return {
-      version: this.o.version, cwd: a.cwd, project: basename(a.cwd), provider: a.cfg.provider, providerLabel: PROVIDERS[a.cfg.provider]?.label ?? a.cfg.provider, model: a.cfg.model, mode: a.mode, ready: ready(a.cfg),
+      version: this.o.version, cwd: a.cwd, project: basename(a.cwd), provider: a.cfg.provider, providerLabel: PROVIDERS[a.cfg.provider]?.label ?? a.cfg.provider, model: a.cfg.model, mode: a.mode, style: a.cfg.style ?? "interactive", ready: ready(a.cfg),
       running: a.running, runStart: a.runStart, runTokens: a.runTokens, runSeries: a.runSeries, phase: a.phase, thinking: a.running ? a.thinkBuf.slice(-400) : "", queued: a.queued.map((q) => q.text),
       session: { id: a.session.id, title: a.session.title, turns: a.session.turns.length }, vim: false, live: this.liveView(),
       sidebar, loop: sidebar.loop && sidebar.loop.steps.length ? renderLoop(sidebar.loop, this.theme, 44, 60) : undefined,

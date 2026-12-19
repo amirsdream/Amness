@@ -45,6 +45,7 @@ Context and cost
 - [Rewrite old messages only when it pays (library, opt-in)](#rewrite-old-messages-only-when-it-pays-library-opt-in)
 - [Early handoff (opt-in)](#early-handoff-opt-in)
 - [One more chance at the step limit (opt-in)](#one-more-chance-at-the-step-limit-opt-in)
+- [Agentic work style: hand off a task (opt-in)](#agentic-work-style-hand-off-a-task-opt-in)
 - [Language-server diagnostics (opt-in)](#language-server-diagnostics-opt-in)
 - [Background processes](#background-processes)
 - [Image input](#image-input)
@@ -895,6 +896,34 @@ The idea comes from recent work on starting compaction before the context is ful
 - Status: Opt-in. Not measured. Covered by automated tests with scripted models.
 
 **Related pages.** [Agent loop](agent-loop.md), [Evaluating the harness](evaluation.md).
+
+## Agentic work style: hand off a task (opt-in)
+
+**What it is.** One switch for a task you hand off and check later. The default style is **interactive**: Amness works as it does today. The **agentic** style turns on settings that already exist, all at once. It adds no new loop behaviour.
+
+**What agentic turns on.**
+
+- The model does not stop to ask you to choose. It picks the most reasonable option, goes on, and writes its assumption down. It still asks when it truly cannot go on (a missing key, or a destructive step nobody asked for). This is a note in the prompt; no tool is taken away.
+- The step extension (`/harness extend on`) and early handoff (`/harness early on`).
+- The finish checks stay on, even when your profile or `/harness` switched off `coverage` or `audit`.
+- Your token cap (`maxTokens`, `--max-tokens`) still applies.
+- A final report. When the model finishes after changing files, its summary must end with four parts: Changed, Checked, Assumptions, Left. If a part is missing, the finish is sent back once.
+
+**What it does not change.** The permission mode. Safety stays your choice. With agentic and the default mode (Ask), Amness still asks before edits and commands. Use Auto-edit or Yolo if you want it to run without you.
+
+**How to use it.**
+
+1. In the chat (terminal or desktop): `/style agentic`, and `/style interactive` to go back. It is also in Settings (Chat → **Work style**). The terminal shows `⇢ agentic` in the footer or the header. The desktop shows an **Agentic** button beside the permission mode; click it to switch. A change during a run counts from your next message.
+2. One run: `amness run --style agentic "task"`. The first `--json` line and the harness card record the style.
+3. To compare: `amness eval --variants full,style:agentic`.
+
+**Limits and common problems.**
+
+- The report check runs only when the model calls `finish`. A plain chat answer is not checked.
+- The check looks for the four words, not for good content.
+- Status: Opt-in. Not measured. Covered by automated tests with scripted models.
+
+**Related pages.** [One more chance at the step limit](#one-more-chance-at-the-step-limit-opt-in), [Early handoff](#early-handoff-opt-in), [Evaluating the harness](evaluation.md).
 
 ## Language-server diagnostics (opt-in)
 

@@ -528,6 +528,8 @@ function applyState(prev) {
   $("modelName").textContent = s.model; $("modelBtn").dataset.tip = `${s.providerLabel} · ${s.model}${sd.effort ? ` · effort ${sd.effort}` : ""}\nChange the model, provider, keys or effort`;
   document.querySelector(".model-dot").classList.toggle("off", !s.ready);
   for (const b of $("modeSwitch").children) b.classList.toggle("on", b.dataset.mode === s.mode);
+  { const ag = s.style === "agentic", sb = $("styleBtn"); sb.classList.toggle("on", ag); sb.setAttribute("aria-pressed", String(ag)); sb.textContent = ag ? "Agentic" : "Interactive";
+    sb.title = ag ? `Work style: agentic. The model decides instead of asking and ends with a report.${s.mode === "default" ? " Ask mode still asks before edits." : ""} Click for interactive.` : "Work style: interactive (today's behaviour). Click for agentic: a task you hand off and check later."; }
   document.title = `${s.session.title ? s.session.title + " · " : ""}${s.project} · Amness`;
   $("status").classList.toggle("hidden", !s.running && !s.queued.length);
   $("sendBtn").textContent = s.running ? "Queue ↵" : "Send ↵"; $("sendBtn").classList.toggle("queue", s.running);
@@ -664,6 +666,7 @@ function send() {
 $("sendBtn").onclick = send;
 $("stopBtn").onclick = () => api("/api/stop", {});
 function cycleMode() { const ms = ["default", "acceptEdits", "plan"], i = ms.indexOf(state?.mode); tryApi("/api/mode", { mode: ms[(i + 1) % ms.length] }); }
+$("styleBtn").onclick = () => setting(`/style ${state?.style === "agentic" ? "interactive" : "agentic"}`);
 for (const b of $("modeSwitch").children) b.onclick = () => { if (b.dataset.mode === "yolo" && state?.mode !== "yolo" && !confirm("Yolo mode runs every edit and command without asking (the built-in safety floor still applies). Turn it on?")) return; tryApi("/api/mode", { mode: b.dataset.mode }); };
 async function loadCommands() { commands = (await tryApi("/api/commands")) || []; }
 

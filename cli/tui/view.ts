@@ -127,11 +127,11 @@ export function framed(title: string, body: string[], width: number, paint: (s: 
   return [top, ...rows.map((r) => paint("│ ") + r + " ".repeat(Math.max(0, inner - cellWidth(r))) + paint(" │")), paint("╰" + "─".repeat(width - 2) + "╯")];
 }
 
-export type FooterInfo = { mode: string; model: string; provider?: string; ctxPct: number | null; cost: string; branch?: string; hint?: string; /** no left-hand hints at all (a prompt owns the screen) */ quiet?: boolean; /** transient message, shown in place of the hint without hiding the mode */ notice?: string; running?: boolean; queued?: number };
+export type FooterInfo = { mode: string; /** the work style (/style): shown only when it is not the default */ style?: string; model: string; provider?: string; ctxPct: number | null; cost: string; branch?: string; hint?: string; /** no left-hand hints at all (a prompt owns the screen) */ quiet?: boolean; /** transient message, shown in place of the hint without hiding the mode */ notice?: string; running?: boolean; queued?: number };
 const MODE_LABEL: Record<string, string> = { default: "", acceptEdits: "⏵⏵ accept edits on", plan: "⏸ plan mode (read-only)", yolo: "⚠ yolo: no permission prompts" };
 export function footer(f: FooterInfo, width: number): string {
   const m = MODE_LABEL[f.mode] ?? f.mode;
-  const left = [m ? (f.mode === "yolo" ? red(m) : f.mode === "plan" ? yellow(m) : green(m)) : "", f.notice ? yellow(f.notice) : f.hint ? dim(f.hint) : ""].filter(Boolean).join(dim("  ·  ")) || (f.quiet ? "" : dim("? for shortcuts"));
+  const left = [m ? (f.mode === "yolo" ? red(m) : f.mode === "plan" ? yellow(m) : green(m)) : "", f.style === "agentic" ? cyan("⇢ agentic") : "", f.notice ? yellow(f.notice) : f.hint ? dim(f.hint) : ""].filter(Boolean).join(dim("  ·  ")) || (f.quiet ? "" : dim("? for shortcuts"));
   const brand = brandOf(f.model, f.provider), ctx = f.ctxPct !== null ? `${gauge(f.ctxPct, 8)} ${fg(gaugeColor(f.ctxPct), f.ctxPct + "%")}` : "";
   const right = [f.queued ? yellow(`${f.queued} queued`) : "", f.branch ? dim("⎇ " + f.branch) : "", `${fg(brand.color, brand.icon)} ${dim(f.model)}`, ctx, f.cost ? dim(f.cost) : ""].filter(Boolean).join(dim(" · "));
   const avail = width - cellWidth(right) - 4;                                   // the right-hand info (queue, model, context) wins over the hints on the left

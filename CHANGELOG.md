@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Agentic work style (opt-in, not measured)** (terminal, desktop, `amness run`). `/style agentic` (or `--style agentic`) is one switch for a task you hand off: the model decides instead of asking and states its assumptions, the step extension and early handoff are on, the finish checks stay on, and a finish that changed files must end with a report (Changed, Checked, Assumptions, Left). It never changes the permission mode. The terminal footer and header and the desktop top bar show the style; the harness card records it; compare with `amness eval --variants full,style:agentic`.
 - **Yolo works in the middle of a run** (terminal and desktop). Switching to yolo while an approval question was open left the run stuck on that question, and calls already waiting still asked. Now the switch answers the open question, waiting calls go through, and every approval question offers "Yes, and stop asking: yolo mode" (in the terminal, keys go to the question while it is open, so this is how you switch there). Switching to acceptEdits answers an open edit question the same way. The safety floor still asks in yolo, and so does the plan question.
 
 ## 0.14.0 (2026-12-19)

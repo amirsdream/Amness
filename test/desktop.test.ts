@@ -406,3 +406,25 @@ test("desktop: /tools opens the tool picker window; its answer switches a tool o
     const shown = l.lines.join("\n").replace(/\x1b\[[0-9;]*m/g, ""); assert.ok(!/\bgrep\b/.test(shown) && /read_file/.test(shown), shown);
   } finally { await d.close(); }
 });
+
+test("desktop: the work style shows beside the permission mode; Agentic bundles the harness settings and Preferences switches it back", async () => {
+  const d = await boot([say("Changed: nothing. Checked: nothing to check. Assumptions: none. Left: nothing.")]);
+  try {
+    const ui = (f: string) => readFileSync(new URL(`../cli/desktop/ui/${f}`, import.meta.url), "utf8");
+    assert.match(ui("index.html"), /id="styleBtn"/); assert.match(ui("app.js"), /s\.style === "agentic"/); assert.match(ui("app.js"), /\/style \$\{state\?\.style === "agentic" \? "interactive" : "agentic"\}/);
+    const app = d.srv.bridge.app, before = app.harnessOptions();
+    assert.equal((await d.api("/api/state")).json.style, "interactive");
+    const r = (await d.api("/api/command", { text: "/style agentic" })).json;
+    assert.match(r.lines.join(" "), /still asks before edits/);
+    const st = (await d.api("/api/state")).json; assert.equal(st.style, "agentic"); assert.equal(st.mode, "default");
+    const h = app.harnessOptions() as any; assert.equal(h.extend, true); assert.equal(h.earlyHandoff, true);
+    const item = (s: any) => s.groups.flatMap((g: any) => g.items).find((x: any) => x.id === "style");
+    assert.equal(item((await d.api("/api/settings")).json).value, "agentic");
+    await d.api("/api/send", { text: "look at a.txt" });
+    assert.ok(await d.until(() => !d.srv.bridge.state().running && app.session.turns.length === 1));
+    assert.ok(app.session.messages.some((m) => m.role === "user" && /Work style: agentic/.test(m.content ?? "")), "the agentic note went with the request");
+    const back = (await d.api("/api/settings", { changes: [{ id: "style", value: "interactive" }] })).json;
+    assert.ok(back.results[0].ok, JSON.stringify(back.results)); assert.equal(item(back.settings).value, "interactive");
+    assert.equal((await d.api("/api/state")).json.style, "interactive"); assert.deepEqual(app.harnessOptions(), before);
+  } finally { await d.close(); }
+});
