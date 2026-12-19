@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ProgressTracker, countFailures, isInspection, inspectedPaths, createHarness, defineTool, type Message, type Model } from "../src/index.ts";
+import { ProgressTracker, countFailures, isInspection, inspectedPaths, isProbe, normOutput, PROBE_CAP, createHarness, defineTool, type Message, type Model } from "../src/index.ts";
 
 test("countFailures reads the common runners, tsc and lint, and falls back to the exit code", () => {
   assert.equal(countFailures("npm test", "exit=1\nTests: 3 failed, 9 passed, 12 total"), 3);
@@ -130,4 +130,55 @@ test("harness: stopped for no progress, the model reports what it tried and what
   assert.match(r.text, /^stopped: no measurable progress[^\n]*\n\nI tried X and Y/);
   assert.equal(r.messages[r.messages.length - 1].content, "I tried X and Y. The CSS is not served. Should I try collectstatic, or switch the theme?");
   assert.ok(seen.some((m) => m.some((x) => x.role === "user" && /search the web for it \(web_search\)/.test(x.content ?? ""))), "the stagnation note points at web search when it is there");
+});
+
+// A running program: the trace that motivated these signals was a Django dev server started with sh_start and probed with curl, part real investigation, part a restart loop.
+const tok = (i: number) => `a${i}B${"x".repeat(i % 5)}9c8d7e6f5g4h3i2j1k0lmnop`;
+const login = (i: number) => `exit=0\n<title>Log in | Django site admin</title>\n<input name="csrfmiddlewaretoken" value="${tok(i)}">\n<link href="/static/unfold/css/styles.css">`;
+const served = (i: number) => `[p${i} running]\n[19/Dec/2026 10:${String(10 + i).padStart(2, "0")}:0${i % 10}] "GET /admin/login/ HTTP/1.1" 200 ${4100 + i}\n\x1b[33mNot Found: /static/unfold/css/styles.css\x1b[0m (pid ${31000 + i}, took ${i}.2ms)`;
+
+test("probes: the same answer with new timestamps, tokens, pids and colours is not new; a different answer is, up to the cap", () => {
+  assert.ok(isProbe("curl -s http://localhost:8000/admin/login/ | grep -i css"));
+  assert.ok(isProbe("cd app && python3 manage.py check")); assert.ok(isProbe("node scripts/x.mjs")); assert.ok(isProbe("python -c 'import unfold; print(unfold.__file__)'"));
+  for (const c of ["ps aux | grep runserver", "lsof -i :8000", "npm install", "cat a.py", "python3 -m pip list"]) assert.ok(!isProbe(c), c);
+  assert.equal(normOutput(login(1)), normOutput(login(2))); assert.equal(normOutput(served(1)), normOutput(served(7)));
+  const t = new ProgressTracker(), sh = (cmd: string, result: string) => t.observe({ calls: [{ name: "sh", args: { cmd }, result }], edits: [] });
+  assert.deepEqual(sh("curl -s http://localhost:8000/admin/login/", login(1)), ["a program showed new output"]);
+  assert.deepEqual(sh("curl -s http://localhost:8000/admin/login/", login(2)), [], "same page, new CSRF token");
+  assert.deepEqual(sh("curl -s http://localhost:8000/admin/login/ | head -3", login(3)), [], "another probe with the same answer");
+  assert.deepEqual(sh("curl -sI http://localhost:8000/static/unfold/css/styles.css", "exit=0\nHTTP/1.1 404 Not Found\nDate: Sat, 19 Dec 2026 10:00:01 GMT"), ["a program showed new output"]);
+  assert.deepEqual(sh("python3 p.py", "exit=0\n"), [], "no output says nothing");
+  assert.deepEqual(t.observe({ calls: [{ name: "sh_read", args: { id: "p1" }, result: served(1) }], edits: [] }), ["a program showed new output"]);
+  assert.deepEqual(t.observe({ calls: [{ name: "sh_read", args: { id: "p2" }, result: served(2) }], edits: [] }), [], "the same log line from a restarted server");
+  assert.deepEqual(t.observe({ calls: [{ name: "sh_read", args: { id: "p2" }, result: "[p2 running]\n(no new output)" }], edits: [] }), []);
+  for (let i = 0; i < 10; i++) sh(`curl -s localhost:8000/x${i}`, `exit=0\npage number ${i}`);
+  assert.deepEqual(sh("curl -s localhost:8000/y", "exit=0\nsomething else"), [], `after ${PROBE_CAP} new outputs probes no longer reset the counter`);
+  assert.match(t.summary(), /6 new program outputs seen/);
+});
+
+test("background programs: the first start of a command counts once, a restart does not; a failing command that now succeeds counts once", () => {
+  const t = new ProgressTracker(), call1 = (name: string, args: unknown, result: string) => t.observe({ calls: [{ name, args, result }], edits: [] });
+  assert.deepEqual(call1("sh_start", { cmd: "python manage.py runserver 8000" }, "started p1 (python manage.py runserver) running. Read its output with sh_read."), ["started a new background program"]);
+  assert.deepEqual(call1("sh_start", { cmd: "python  manage.py runserver 8000" }, "started p2 (python manage.py runserver) running. Read its output with sh_read."), [], "a restart");
+  assert.deepEqual(call1("sh_start", { cmd: "npm run dev" }, "ERROR: already running 5 background processes"), []);
+  assert.deepEqual(call1("sh", { cmd: "python manage.py check" }, "exit=1\nSystemCheckError: unfold must be before django.contrib.admin"), ["a program showed new output"]);
+  assert.deepEqual(call1("sh", { cmd: "python manage.py check" }, "exit=1\nSystemCheckError: unfold must be before django.contrib.admin"), []);
+  assert.deepEqual(call1("sh", { cmd: "python manage.py check" }, "exit=0\nSystem check identified no issues (0 silenced)."), ["a failing command now succeeds", "a program showed new output"]);
+  call1("sh", { cmd: "python manage.py check" }, "exit=1\nSystemCheckError: unfold must be before django.contrib.admin");
+  assert.deepEqual(call1("sh", { cmd: "python manage.py check" }, "exit=0\nSystem check identified no issues (0 silenced)."), [], "flip-flopping again is not new");
+  assert.deepEqual(call1("sh", { cmd: "grep -q unfold settings.py" }, "exit=1\n"), []); assert.ok(!call1("sh", { cmd: "grep -q unfold settings.py" }, "exit=0\n").includes("a failing command now succeeds"), "an inspection's exit code means no match, not failure");
+  assert.match(t.summary(), /^so far: 0 files edited, 2 new program outputs seen, 1 background program started, 1 failing command fixed, 1 new file read; no test or check has been run$/);
+});
+
+test("harness: the server restart loop (same start, same curl answer, same log) still gets the reflection note and the stop", async () => {
+  const bg = (results: Record<string, (i: number) => string>) => { const k: Record<string, number> = {}; return Object.keys(results).map((name) => defineTool({ name, description: "", schema: { type: "object" }, run: () => results[name]((k[name] = (k[name] ?? 0) + 1)) })); };
+  const cycle = [call("sh_start", { cmd: "python manage.py runserver 8000" }), call("sh", { cmd: "curl -s http://localhost:8000/admin/login/ | grep -i css" }), call("sh_read", { id: "p1" }), call("sh", { cmd: "ps aux | grep runserver" }), call("sh_stop", { id: "p1" })];
+  const q = Array.from({ length: 8 }, () => cycle).flat(), seen: Message[][] = [], ev: any[] = [];
+  const model: Model = async (m, specs) => { seen.push(m.map((x) => ({ ...x }))); return specs.length ? q.shift()! : { role: "assistant", content: "I restarted the server; the CSS still 404s." }; };
+  const tools2 = bg({ sh_start: (i) => `started p${i} (python manage.py) running. Read its output with sh_read.`, sh: (i) => (i % 2 ? login(i) : `exit=0\namir ${31000 + i} 0.0 python manage.py runserver`), sh_read: served, sh_stop: (i) => `stopped p${i} (python manage.py) killed` });
+  const r = await createHarness({ model, tools: tools2, stagnationTurns: 4, maxSteps: 60, onEvent: (e) => ev.push(e) }).run("the admin CSS does not load");
+  assert.equal(r.stopped, "stuck", r.text); assert.match(r.text, /no measurable progress/);
+  assert.ok(ev.some((e) => e.kind === "nudge" && /stagnation/.test(e.detail)));
+  assert.ok(seen.some((m) => m.some((x) => x.role === "user" && /nothing measurable has improved \(so far: 0 files edited, 2 new program outputs seen, 1 background program started; no test or check has been run\)/.test(x.content ?? ""))));
+  assert.ok(ev.filter((e) => e.kind === "tool" || e.kind === "call").length < 60 && q.length > 0, "stopped well before the script ran out");
 });
