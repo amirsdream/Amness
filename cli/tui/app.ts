@@ -856,7 +856,7 @@ export class App {
       case "trim": if (!sub) { this.trimmed += e.saved; this.stepNow().notes.push(`trimmed ~${fmtTokens(Math.round(e.saved / 4))} tokens (${e.what})`); } break;
       case "phase": if (!sub) {
         this.phase = { phase: e.phase, step: e.step, max: e.max, n: e.n };
-        if (e.phase === "model") this.trace = [...this.trace, { n: this.trace.length + 1, t0: Date.now(), ms: 0, prompt: 0, completion: 0, tools: [], notes: [] }].slice(-300);
+        if (e.phase === "model") this.trace = [...this.trace, { n: e.step + 1, t0: Date.now(), ms: 0, prompt: 0, completion: 0, tools: [], notes: [] }].slice(-300);
         else if (e.phase === "tools") this.stepNow().parallel = e.n;
         else if (e.phase === "verify") this.stepNow().notes.push("verify gate running");
       } break;

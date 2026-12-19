@@ -659,11 +659,13 @@ export function createHarness(o: Options) {
         try { note = await makeHandoff(o.compactModel ?? o.model, specs, req, o.budget); break; }
         catch (e) { if (!isOverflow(e) || sig()?.aborted) throw e; if (tries >= 2) { note = mechanicalNote(msgs); break; } }   // the request for the note was itself too big: ask again with less, then write the note ourselves
       }
-      msgs.splice(1, msgs.length, { role: "user", content: handoffSeed(msgs, note, off.has("pin") ? null : o.pin ?? pinRules) });
+      const last = msgs[msgs.length - 1], pending = msgs.length > 2 && last.role === "user" ? { ...last } : undefined;   // the question the user just asked (a handoff at the start of a chat turn) is kept word for word, not left to the note
+      msgs.splice(1, msgs.length, { role: "user", content: handoffSeed(msgs, note, off.has("pin") ? null : o.pin ?? pinRules) }, ...(pending ? [pending] : []));
       seen.clear(); nudges = 0; lastPrompt = 0;
       o.onHandoff?.(note); emit({ kind: "rollover", detail: note.slice(0, 200) });
     };
 
+    const resumed = !!opts.resume && opts.resume.length > 2;   // continuing a conversation: the history may already be too big before the first call
     for (let step = 0; step < max; step++) {
       lastStep = step;
       if (sig()?.aborted) { o.checkpoint?.(msgs); emit({ kind: "aborted", detail: "interrupted" }); return end("stopped: interrupted", false, step, "aborted"); }
@@ -702,8 +704,8 @@ export function createHarness(o: Options) {
           if (saved > 0) emit({ kind: "trim", saved, what: stages.join(", ") || "stale tool output" });
           est = estimateTokens(msgs, specs) * calib;
         }
-        if (step > 0 && est > usable() * 0.9) await roll(specs);
-      } else if (r && step > 0 && (lastPrompt >= (r.afterTokens ?? Infinity) || size >= (r.afterChars ?? Infinity))) await roll(specs);
+        if ((step > 0 || resumed) && est > usable() * 0.9) await roll(specs);   // a chat turn that only answers is one step (step 0): without `resumed` a long chat of short answers would never hand off
+      } else if (r && (step > 0 || resumed) && (lastPrompt >= (r.afterTokens ?? Infinity) || size >= (r.afterChars ?? Infinity))) await roll(specs);
       if (!off.has("wrapup") && !warned && max > 6 && step === max - 3) {
         warned = true; emit({ kind: "nudge", detail: "step limit near" });
         msgs.push({ role: "user", content: `You have 3 steps left. Stop exploring: finish the most important remaining work, verify it, and call \`finish\` with what is done and what is not.` });

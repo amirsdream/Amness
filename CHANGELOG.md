@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Step numbers start again at 1 for each question** (terminal and desktop). The LOOP panel numbered steps across the whole session, so after a few questions it showed "step 75 of 60: close to the step limit" although the run itself was at step 5. The limit (60 in chat, 40 for a task) was always per run; now the panel says so too. `/loop` marks where each new run starts.
+- **Long chats of short answers now hand off when the context fills.** The handoff note only ran from the second step of a run, and a chat answer without tools is a single step, so such a chat never compacted. It now also runs at the start of a turn, and keeps the question you just asked word for word.
+
 ## 0.13.0 (2026-12-07)
 
 - **Advanced view: see and pause everything the agent does** (terminal and desktop). `/advanced` shows the whole session as eight boxes in a row (You, Hooks, Context, Model, Tools, Guards, Finish, Answer). It opens beside the chat, so you can keep chatting: the boxes sit above the chat, the frames and details take the side panel's place (above the message box in a narrow terminal), and `z` zooms to the whole screen. `Ctrl+X` moves the keys between the message box and the frames. A dot moves from box to box through every box the run visits, and the curve back to Model (from Tools, or from Guards when a guard stepped in) lights up at each new step. Step through it frame by frame, step by step or chat by chat (`←` `→`, `[` `]`, `PgUp` `PgDn`), or click a box, a frame or the timeline. The details show each exact model request, the thinking, the reply, tool arguments and results, diffs, what each hook got and returned, and why a guard or the finish gate stepped in. `/advanced list` opens an older session. `/loop` stays as the short list. See [docs/advanced.md](docs/advanced.md).

@@ -863,3 +863,12 @@ test("/tools: switch a tool off for this chat; the next request no longer offers
     assert.ok(t.seen.at(-1)!.msgs.some((m) => /grep is switched off/.test(m.content ?? "")));
   } finally { await t.key(KEY.ctrlD); }
 });
+
+test("step numbers start again at 1 for every question: the LOOP panel counts this run's steps, not the session's", async () => {
+  const t = rig([call("read_file", { path: "a.txt" }), say("first answer"), say("second answer")], { files: { "a.txt": "hi" } }); await t.start();
+  await t.submit("first question"); while (t.app.running) await sleep(10);
+  assert.deepEqual(t.app.trace.map((s) => s.n), [1, 2]);
+  await t.submit("second question"); while (t.app.running) await sleep(10);
+  assert.deepEqual(t.app.trace.map((s) => s.n), [1, 2, 1], "the second run starts at step 1");
+  await t.key(KEY.ctrlD); await t.app.done;
+});

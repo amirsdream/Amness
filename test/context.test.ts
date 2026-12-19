@@ -144,3 +144,15 @@ test("fit: kept thinking of older replies goes first, and the newest reply keeps
   const r = fit(msgs, [], 2_000, 4);
   assert.ok(r.fits); assert.deepEqual(r.stages, ["old thinking"]); assert.equal(msgs[2].thinking, undefined); assert.equal(msgs[4].thinking, "recent thought");
 });
+
+test("a long chat of plain answers hands off at the start of a turn and keeps the new question word for word", async () => {
+  const events: Event[] = []; const seen: Message[][] = [];
+  const model: Model = async (msgs) => { seen.push(msgs.map((m) => ({ ...m }))); return msgs[msgs.length - 1].content?.includes("handoff") || /Write a handoff/i.test(msgs[msgs.length - 1].content ?? "") ? { role: "assistant", content: "NOTE: we talked about colours." } : { role: "assistant", content: "answer" }; };
+  const old: Message[] = [{ role: "system", content: "s" }];
+  for (let i = 0; i < 40; i++) old.push({ role: "user", content: `question ${i} ` + "words ".repeat(60) }, { role: "assistant", content: `answer ${i} ` + "words ".repeat(60) });
+  old.push({ role: "user", content: "NEW QUESTION: what is 2+2?" });
+  const r = await createHarness({ model, tools: [], system: "s", maxSteps: 60, stagnationTurns: 0, contextWindow: 8192, onEvent: (e) => events.push(e) }).run("", { resume: old });
+  assert.ok(events.some((e) => e.kind === "rollover"), "handed off although the turn was a single step");
+  assert.equal(r.messages[r.messages.length - 2].content, "NEW QUESTION: what is 2+2?", "the question survives the handoff unchanged");
+  assert.ok(r.messages.length < 10);
+});
