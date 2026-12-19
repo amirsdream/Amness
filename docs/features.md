@@ -43,6 +43,7 @@ Context and cost
 - [Editing](#editing)
 - [Send each file line once](#send-each-file-line-once)
 - [Rewrite old messages only when it pays (library, opt-in)](#rewrite-old-messages-only-when-it-pays-library-opt-in)
+- [One more chance at the step limit (opt-in)](#one-more-chance-at-the-step-limit-opt-in)
 - [Language-server diagnostics (opt-in)](#language-server-diagnostics-opt-in)
 - [Background processes](#background-processes)
 - [Image input](#image-input)
@@ -827,6 +828,31 @@ Re-read the files if they may differ from what you assumed.
 - Not available as a chat setting.
 
 **Related pages.** [Replay](#replay-test-harness-changes-offline), [Library](library.md).
+
+## One more chance at the step limit (opt-in)
+
+**What it is.** Every run has a step limit: the most model turns it may take (60 in the chat, 40 for a task). When a run reaches it, it stops, even when it was about to finish. With the step extension on, a run that reaches its limit gets one extension, but only when it is still making progress. The extra steps are half the limit by default (60 becomes 90), or a number you choose. There is never a second extension.
+
+**The rule.** "Progress" is what the no-progress guard measures, never what the model says: a first or a new change to a file, fewer failing tests or build errors, a check that passes after a change, a file read for the first time, or a new web search or page. When at least one of the last 3 turns before the limit made progress, the run gets the extension. When none did, it stops at the old limit, as it does today.
+
+**What you see.** A line "step limit raised once: 60 → 90" in the terminal and in the desktop, and the LOOP panel shows the new limit. The model gets one short message that says how many steps it has now. The "3 steps left" reminder moves to 3 steps before the new limit.
+
+**Why you would use it.** A study of turn limits for coding agents (arXiv 2510.16786, "More with Less") found that a lower limit plus one extension kept the solve rate of a fixed limit and cost 12–24% less. We have only read a summary of it. This lets you try the idea: a lower step limit with the extension on.
+
+**How to use it.**
+
+1. In the chat (terminal or desktop): `/harness extend on` (half the limit), `/harness extend 20` (20 more steps) or `/harness extend off`. It is also in `/harness` and in the desktop's Harness settings as **Step extension**.
+2. One run: `amness run --extend "task"`, or `--extend-by 20`.
+3. Library: `createCodeAgent({ model, cwd, maxSteps: 30, extend: true })` (or `extend: 15`).
+4. To compare: `amness eval --variants steps:30,steps:20+10`. `steps:20+10` starts at 20 steps and adds 10 once while there is progress; `steps:30` is a fixed limit of 30. `steps:extend` adds half the usual limit.
+
+**Limits and common problems.**
+
+- A run that reads many new files near the end counts as making progress, even when it does not get closer to the answer. Reads count at most 15 times per run.
+- The extension is checked only at the limit. A run stopped by the budget, the no-progress guard or you is not extended.
+- Status: Opt-in. Not measured. Covered by automated tests with scripted models.
+
+**Related pages.** [Agent loop](agent-loop.md), [Evaluating the harness](evaluation.md).
 
 ## Language-server diagnostics (opt-in)
 

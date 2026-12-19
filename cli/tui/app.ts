@@ -735,8 +735,8 @@ export class App {
     const run = traceRuns(v.lc.lines)[c.run]; if (!run || !run.models.length) return this.toast("this chat's run has no recorded model replies to replay", "warn");
     this.toast(`replaying chat ${c.n} with the current harness…`);
     try {
-      const { off, maxSteps, stagnationTurns, contextBudget, governRewrites } = this.harnessOptions() as Partial<Options>;
-      const rep = await replayRun(run, { off, maxSteps, stagnationTurns, contextBudget, governRewrites });
+      const { off, maxSteps, stagnationTurns, contextBudget, governRewrites, extend } = this.harnessOptions() as Partial<Options>;
+      const rep = await replayRun(run, { off, maxSteps, stagnationTurns, contextBudget, governRewrites, extend });
       const head: TraceLine = { t: new Date().toISOString(), ms: 0, kind: "replay", same: rep.same, detail: formatReplay([{ ...rep, run: c.n }]) };
       const chat: TraceLine = { t: head.t, ms: 0, kind: "chat", text: c.title };
       this.openAdvancedLines([head, chat, ...rep.lines], `replay of chat ${c.n}: ${rep.same ? "same as recorded" : `${rep.onlyRecorded.length + rep.onlyReplayed.length} difference(s)`}`);
@@ -864,6 +864,7 @@ export class App {
       case "rejected": this.stepNow().notes.push("finish rejected: " + one(e.detail, 120)); this.notify("warn", `finish rejected by verification: ${one(e.detail, 300)}`, ["", `  ${yellow("⛔")} ${dim("finish rejected by verification:")} ${one(e.detail, w - 10)}`]); break;
       case "denied": this.stepNow().notes.push("denied: " + one(e.detail, 120)); this.notify("warn", `denied: ${one(e.detail, 300)}`, ["", `  ${red("⊘")} ${dim("denied: " + one(e.detail, w - 14))}`]); break;
       case "nudge": if (sub) break; this.stepNow().notes.push("nudged: " + one(e.detail, 80)); { const msg = /^budget \d+% used/.test(e.detail) ? `${e.detail}: asked the model to wrap up` : /^(step limit|stagnation|stuck|explored)/.test(e.detail) ? e.detail : "nudged the model to act instead of describing"; this.notify("info", msg, [dim(`  ↻ ${msg}`)]); } break;
+      case "extend": if (sub) break; { if (this.phase) this.phase = { ...this.phase, max: e.to }; const what = `step limit raised once: ${e.from} → ${e.to} (still making progress: ${one(e.reason, 80)})`; this.stepNow().notes.push(what); this.notify("info", what, [dim(`  ⤢ ${what}`)]); } break;
       case "ladder": { const what = `ladder: ${e.action}${e.from !== e.to ? ` ${e.from} → ${e.to}` : ""} (${one(e.reason, 80)})`; this.stepNow().notes.push(what); if (e.from !== e.to) this.lastRoute = e.to; this.notify("info", what, [dim(`  ⇅ ${what}`)]); break; }
       case "takeover": { const what = `${e.role} on ${e.model} failed: ${one(e.reason, 80)}; the main agent takes over${e.count >= 2 ? ` (${e.role} now runs on the main model)` : ""}`; this.stepNow().notes.push(what); this.notify("info", what, [dim(`  ↩ ${what}`)]); break; }
       case "repair": { const what = e.fixed ? "corrected a tool call" : "malformed tool call sent back"; this.stepNow().notes.push(`${what}: ` + one(e.detail, 100)); this.notify("info", `${what}: ${one(e.detail, 200)}`, [dim(`  ⚒ ${what}: ${one(e.detail, w - 30)}`)]); break; }
@@ -1285,7 +1286,7 @@ export class App {
   harnessOptions() {
     const p = this.profileOptions(), v = harnessView(this.cfg, { off: p.off, maxSteps: p.maxSteps, stagnationTurns: p.stagnationTurns }), h = this.cfg.harness ?? {};
     const off = v.guards.filter((g) => !g.on).map((g) => g.name) as Guard[];
-    return { ...p, ...(off.length && { off }), maxSteps: v.maxSteps, stagnationTurns: v.stagnationTurns, ...(h.contextBudget && { contextBudget: h.contextBudget }), ...(h.governRewrites && { governRewrites: true }) };
+    return { ...p, ...(off.length && { off }), maxSteps: v.maxSteps, stagnationTurns: v.stagnationTurns, ...(h.contextBudget && { contextBudget: h.contextBudget }), ...(h.governRewrites && { governRewrites: true }), ...(h.extend && { extend: h.extend }) };
   }
   private profileOptions(): { off?: Guard[]; stagnationTurns?: number; maxSteps?: number } {
     try { this.profile = loadProfile(this.cwd, this.cfg.model); } catch (e) { this.profile = { profile: {}, sources: [] }; this.note(`profile ignored: ${(e as Error).message}`); }

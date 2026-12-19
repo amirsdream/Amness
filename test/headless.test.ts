@@ -71,12 +71,13 @@ test("amness run: --plugin loads a plugin file for this run (its tool is offered
   writeFileSync(plugin, `export default { name: "bench-probe", tools: [{ name: "probe_tool", description: "probe", schema: { type: "object", properties: {} }, run: () => "ok" }] };`);
   const api = await mockOpenAI([tc("1", "finish", { summary: "done" })]);
   try {
-    const r = await cli(["run", "--provider", "custom", "--base-url", api.url, "--model", "m", "--cwd", dir, "--json", "--plugin", plugin, "--off", "nudge,compact", "go"]);
+    const r = await cli(["run", "--provider", "custom", "--base-url", api.url, "--model", "m", "--cwd", dir, "--json", "--plugin", plugin, "--off", "nudge,compact", "--extend-by", "5", "go"]);
     assert.equal(r.code, 0, r.err);
     assert.ok(api.seen[0].tools.some((t: any) => t.function.name === "probe_tool"));
     const cfg = JSON.parse(r.out.split("\n")[0]);                                                         // the first line says what is in effect
     assert.equal(cfg.kind, "config"); assert.match(cfg.version, /^\d+\.\d+\.\d+/); assert.deepEqual(cfg.guardsOff, ["nudge", "compact"]);
     assert.ok(cfg.guardsOn.includes("loop") && !cfg.guardsOn.includes("nudge")); assert.deepEqual(cfg.plugins, ["bench-probe"]); assert.equal(cfg.maxSteps, 40); assert.equal(cfg.toolChoice, "auto"); assert.equal(cfg.keepThinking, false);
+    assert.equal(cfg.extend, 5); assert.equal(cfg.harnessCard.execution.extend, 5);
     const bad = await cli(["run", "--provider", "custom", "--base-url", api.url, "--model", "m", "--cwd", dir, "--off", "nosuch", "go"]);
     assert.equal(bad.code, 2); assert.match(bad.err, /unknown guard nosuch/);
   } finally { api.close(); }

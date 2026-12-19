@@ -30,5 +30,7 @@ export function harnessView(cfg: Pick<Config, "harness">, profile: { off?: strin
     guards: GUARDS.map((g) => ({ ...g, on: !off.has(g.name), byProfile: (profile.off ?? []).includes(g.name) })),
     maxSteps: h.maxSteps ?? profile.maxSteps ?? HARNESS_DEFAULTS.maxSteps, stagnationTurns: h.stagnationTurns ?? profile.stagnationTurns ?? HARNESS_DEFAULTS.stagnationTurns,
     contextBudget: h.contextBudget ?? HARNESS_DEFAULTS.contextBudget, governRewrites: !!h.governRewrites,
+    /** steps the one extension adds (0 = off): half the step limit for `true` */
+    extend: h.extend === true ? Math.max(1, Math.ceil((h.maxSteps ?? profile.maxSteps ?? HARNESS_DEFAULTS.maxSteps) / 2)) : typeof h.extend === "number" && h.extend > 0 ? Math.floor(h.extend) : 0,
   };
 }

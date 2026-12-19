@@ -171,6 +171,8 @@ export type Event =
   | { kind: "hookrun"; event: string; ms: number; input: Record<string, unknown>; result: { block?: string; context?: string; args?: Record<string, unknown>; tools?: string[]; then?: string; warnings?: string[] }; runs?: HookRun[] }
   /** A risky call was put to the user (or the approver) and this was the answer. */
   | { kind: "approval"; tool: string; id?: string; reason?: string; ok: boolean; answer: string }
+  /** The step limit was raised once because the run was still making progress (Options.extend): `from` and `to` are the old and the new limit. */
+  | { kind: "extend"; from: number; to: number; reason: string }
   /** The user changed something while the run was paused (see Options.pause). */
   | { kind: "override"; at: PauseAt; step: number; detail: string };
 
@@ -336,6 +338,9 @@ export type Options = {
   permissions?: { check(tool: string, args: Record<string, any>): { action: "allow" | "ask" | "deny" | "none"; rule?: string; reason?: string; floor?: boolean } };
   /** Turns without any objective improvement (failing-test count, new files edited, new code) before the loop reflects, then stops. Default 8; 0 switches it off. */
   stagnationTurns?: number;
+  /** A flexible step limit (after "More with Less", arXiv 2510.16786): when the run reaches its limit and one of its last 3 turns made measurable progress (see ProgressTracker), it gets ONE extension.
+   *  `true` adds half the limit, a number adds that many steps. Off by default: not measured yet. */
+  extend?: boolean | number;
   /** An independent reviewer consulted before a finish is accepted (after the ledger and the verify gate). A failing review sends its findings back; at most twice, then the work is accepted and flagged. */
   reviewer?: (ctx: { task: string; summary: string; messages: Message[] }) => Promise<{ pass: boolean; findings: string[]; inconclusive?: boolean }>;
   /** What to do when a shell command contains text copied from an untrusted tool result (a web page, an MCP server): `ask` (default) forces an approval, whatever the mode or allow rules; `deny` refuses; `off` ignores it. */
@@ -610,7 +615,16 @@ export function createHarness(o: Options) {
     meter = lad ? new RiskMeter() : undefined; lad?.moveTo(lad.start);   // every run (a task, a chat turn, an eval case) starts on the start tier
     const adviceFor = async (why: "start" | "stuck" | "finish") => { if (!o.advise || advised.has(why)) return undefined; advised.add(why); try { const a = (await o.advise(why, msgs))?.trim(); if (a) emit({ kind: "hook", event: "Advisor", detail: `${why}: ${a.slice(0, 160)}`, blocked: false }); return a || undefined; } catch { return undefined; } };
     let epoch = 0, ledgerRejects = 0, reviewRejects = 0, coverageRejects = 0, stagnationWarned = false; const progress = new ProgressTracker(); let turnCalls: TurnFacts["calls"] = [], turnEdits: TurnFacts["edits"] = [];   // bumped by every file edit: repeating a call is only suspicious if nothing changed in between (re-running tests after an edit is normal)
-    let max = o.maxSteps ?? card.maxSteps ?? 30;
+    let max = o.maxSteps ?? card.maxSteps ?? 30, extended = false, lastProgress = -Infinity, lastWhy: string[] = [];
+    /** At the step limit: grant the one extension when the run is still making progress (Options.extend). Returns true when the loop goes on. */
+    const extendAt = (step: number): boolean => {
+      if (!o.extend || extended || step < max || lastProgress < max - 3 || sig()?.aborted) return false;
+      const by = o.extend === true ? Math.max(1, Math.ceil(max / 2)) : Math.max(1, Math.floor(o.extend)), from = max;
+      extended = true; max += by; warned = false;                                                                // the wrap-up note moves to 3 steps before the new limit
+      emit({ kind: "extend", from, to: max, reason: lastWhy.join(", ") || "progress in the last 3 turns" });
+      msgs.push({ role: "user", content: `You were still making progress, so the step limit is raised once: you have ${by} more step${by === 1 ? "" : "s"} (limit ${max}). There will be no further extension. Finish the remaining work, verify it, and call \`finish\`.` });
+      return true;
+    };
     /** Ask the pause handler (if any), apply the loop settings the user changed, and report every change. */
     const paused = async (p: PausePoint): Promise<PauseEdit | undefined> => {
       if (!o.pause) return undefined;
@@ -666,7 +680,7 @@ export function createHarness(o: Options) {
     };
 
     const resumed = !!opts.resume && opts.resume.length > 2;   // continuing a conversation: the history may already be too big before the first call
-    for (let step = 0; step < max; step++) {
+    for (let step = 0; step < max || extendAt(step); step++) {
       lastStep = step;
       if (sig()?.aborted) { o.checkpoint?.(msgs); emit({ kind: "aborted", detail: "interrupted" }); return end("stopped: interrupted", false, step, "aborted"); }
       for (const text of o.inbox?.() ?? []) { msgs.push({ role: "user", content: text }); emit({ kind: "steer", text }); if (lad && lad.index < lad.start) { const from = lad.label(); lad.moveTo(lad.start); emit({ kind: "ladder", action: "escalate", from, to: lad.label(), reason: "a new instruction from the user runs on the start tier or above", risk: meter?.score ?? 0 }); } }
@@ -970,8 +984,9 @@ export function createHarness(o: Options) {
       }
       // Stagnation: the loop keeps acting but nothing measurable improves (the model's own confidence says nothing about this).
       { const facts = { calls: turnCalls, edits: turnEdits }; turnCalls = []; turnEdits = []; const K = o.stagnationTurns ?? card.stagnationTurns ?? 8;
+        const why = progress.observe(facts); if (why.length) { lastProgress = step; lastWhy = why; }                                 // also read by the step extension (Options.extend)
         if (K > 0 && !off.has("stagnation")) {
-          const why = progress.observe(facts); if (why.length) stagnationWarned = false;
+          if (why.length) stagnationWarned = false;
           if (progress.stale >= K && !stagnationWarned) {
             stagnationWarned = true; emit({ kind: "nudge", detail: "stagnation: nothing has measurably improved" });
             const adv = await adviceFor("stuck");
