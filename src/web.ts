@@ -34,13 +34,21 @@ export const exa = (key = process.env.EXA_API_KEY ?? ""): SearchProvider => asyn
   return (((await r.json()).results ?? []) as any[]).map((x) => ({ title: x.title ?? x.url, url: x.url, snippet: String(x.text ?? "").replace(/\s+/g, " ").trim() }));
 };
 
-export type SearchEngine = "auto" | "tavily" | "brave" | "exa" | "duckduckgo";
-/** The engine web_search uses. `auto`: the first one with a key (Tavily, Brave, Exa), else DuckDuckGo. A keyed engine that fails (quota, outage) falls back to DuckDuckGo for that call, and the result says so. */
-export function searchProvider(o: { engine?: SearchEngine; keys?: { tavily?: string; brave?: string; exa?: string } } = {}): SearchProvider & { engine: string } {
-  const k = { tavily: o.keys?.tavily ?? process.env.TAVILY_API_KEY, brave: o.keys?.brave ?? process.env.BRAVE_API_KEY, exa: o.keys?.exa ?? process.env.EXA_API_KEY };
-  const want = o.engine && o.engine !== "auto" ? o.engine : k.tavily ? "tavily" : k.brave ? "brave" : k.exa ? "exa" : "duckduckgo";
+/** SearXNG (your own server, e.g. http://192.168.1.56:8080): a meta-search engine you host. No key; it asks many engines for you, so one engine blocking matters less. Its settings.yml must allow the json format. */
+export const searxng = (base = process.env.SEARXNG_URL ?? ""): SearchProvider => async (query, n) => {
+  const r = await fetch(`${base.replace(/\/+$/, "")}/search?q=${encodeURIComponent(query)}&format=json`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+  if (r.status === 403) throw new Error("searxng HTTP 403: the server does not allow JSON results. In its settings.yml add json under search.formats (formats: [html, json]) and restart it");
+  if (!r.ok) throw new Error(`searxng HTTP ${r.status}`);
+  return (((await r.json()).results ?? []) as any[]).slice(0, n).map((x) => ({ title: x.title ?? x.url, url: x.url, snippet: String(x.content ?? "").replace(/\s+/g, " ").trim() }));
+};
+
+export type SearchEngine = "auto" | "searxng" | "tavily" | "brave" | "exa" | "duckduckgo";
+/** The engine web_search uses. `auto`: your SearXNG server when its address is set, else the first one with a key (Tavily, Brave, Exa), else DuckDuckGo. A keyed engine that fails (quota, outage) falls back to DuckDuckGo for that call, and the result says so. */
+export function searchProvider(o: { engine?: SearchEngine; keys?: { tavily?: string; brave?: string; exa?: string; /** the SearXNG server address (not a key, but chosen the same way) */ searxng?: string } } = {}): SearchProvider & { engine: string } {
+  const k = { tavily: o.keys?.tavily ?? process.env.TAVILY_API_KEY, brave: o.keys?.brave ?? process.env.BRAVE_API_KEY, exa: o.keys?.exa ?? process.env.EXA_API_KEY, searxng: o.keys?.searxng ?? process.env.SEARXNG_URL };
+  const want = o.engine && o.engine !== "auto" ? o.engine : k.searxng ? "searxng" : k.tavily ? "tavily" : k.brave ? "brave" : k.exa ? "exa" : "duckduckgo";
   const engine = want !== "duckduckgo" && !k[want] ? "duckduckgo" : want;                // chosen but no key: say so through `engine`, do not fail every call
-  const main: SearchProvider = engine === "tavily" ? tavily(k.tavily) : engine === "brave" ? brave(k.brave) : engine === "exa" ? exa(k.exa) : duckduckgo;
+  const main: SearchProvider = engine === "searxng" ? searxng(k.searxng) : engine === "tavily" ? tavily(k.tavily) : engine === "brave" ? brave(k.brave) : engine === "exa" ? exa(k.exa) : duckduckgo;
   const p: SearchProvider = engine === "duckduckgo" ? main : async (query, n) => {
     try { return await main(query, n); }
     catch (e) { const hits = await duckduckgo(query, n); return hits.length ? [{ title: `(${engine} failed: ${(e as Error).message}; these results are from DuckDuckGo)`, url: "", snippet: "" }, ...hits] : hits; }

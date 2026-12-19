@@ -579,9 +579,9 @@ export function createHarness(o: Options) {
 
   let lastStep = 0;
   /** One last answer when the budget is gone: no tools, just say what was found or done and what remains. */
-  async function finalReport(msgs: Message[], why: string): Promise<string> {
+  async function finalReport(msgs: Message[], why: string, ask = "what you found or did, the current state of the work, and what is left to do"): Promise<string> {
     try {
-      const m = await o.model([...msgs, { role: "user", content: `Stop: ${why}. You cannot use any more tools. In plain text, give the user: what you found or did, the current state of the work, and what is left to do. Be brief.` }], [], { signal: sig() });
+      const m = await o.model([...msgs, { role: "user", content: `Stop: ${why}. You cannot use any more tools. In plain text, give the user: ${ask}. Be brief.` }], [], { signal: sig() });
       const sent = [...msgs]; o.budget?.add(ensureUsage(m, sent), o.model.card); return (m.content ?? "").trim();
     } catch { return ""; }
   }
@@ -977,8 +977,14 @@ export function createHarness(o: Options) {
             const adv = await adviceFor("stuck");
             msgs.push({ role: "user", content: (adv ? `A stronger model looked at your work and advises:\n${clip(adv, 3000)}\n\n` : "") + (progress.checksPass
               ? `For ${progress.stale} turns nothing has changed, and your last check passed (${progress.summary()}). If the task is done, call \`finish\` now with what you changed and how you checked it; if a requirement is still open, work on that one. Do not repeat checks that already pass.`
-              : `For ${progress.stale} turns nothing measurable has improved (${progress.summary()}). Stop and reflect before acting again: what do the latest results actually say, which assumption have you not checked, and what is a different approach? If you cannot make progress, call \`finish\` and explain what blocks you.`) });
-          } else if (stagnationWarned && progress.stale >= K + Math.ceil(K / 2)) { emit({ kind: "loop", detail: `stagnation: no measurable progress for ${progress.stale} turns` }); o.checkpoint?.(msgs); return end(`stopped: no measurable progress for ${progress.stale} turns (${progress.summary()})`, false, step + 1, "stuck"); }
+              : `For ${progress.stale} turns nothing measurable has improved (${progress.summary()}). Stop and reflect before acting again: what do the latest results actually say, which assumption have you not checked, and what is a different approach?${names.has("web_search") ? " If the problem is about a library, a tool or an error message you do not know well, search the web for it (web_search) instead of guessing." : ""} If you cannot make progress, call \`finish\` and explain what blocks you.`) });
+          } else if (stagnationWarned && progress.stale >= K + Math.ceil(K / 2)) {
+            emit({ kind: "loop", detail: `stagnation: no measurable progress for ${progress.stale} turns` }); o.checkpoint?.(msgs);
+            // A bare "stopped" leaves the user guessing. The model says what it tried and what it needs, so the user can steer with one message.
+            const text = off.has("wrapup") ? "" : await finalReport(msgs, `no measurable progress for ${progress.stale} turns`, "what you tried, what you think is blocking you (with the evidence), and one or two concrete options for what to try next, as a question the user can answer");
+            if (text) { msgs.push({ role: "assistant", content: text }); emit({ kind: "assistant", text, streamed: false }); }   // kept in the history: the user's next message answers it
+            return end(`stopped: no measurable progress for ${progress.stale} turns (${progress.summary()})${text ? `\n\n${text}` : ""}`, false, step + 1, "stuck");
+          }
         } }
       // The recovery ladder: the cheapest useful next step, chosen from the risk accumulated over the run.
       if (lad && meter) {

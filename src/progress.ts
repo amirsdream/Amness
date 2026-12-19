@@ -43,7 +43,7 @@ export class ProgressTracker {
   private bestFail = Infinity; private everFailed = new Set<string>(); private editedPaths = new Set<string>(); private seenDiffs = new Map<string, Set<string>>(); private reads = new Set<string>(); private changedSinceCheck = false;
   /** Turns in a row without an objective improvement. */
   stale = 0; lastFailures: number | undefined; reasons: string[] = [];
-  private readCap: number;
+  private readCap: number; private web = new Set<string>(); private webCap = 12;
   constructor(readCap = 15) { this.readCap = readCap; }
 
   /** Feed one turn; returns why it counted as progress (empty = it did not). */
@@ -70,6 +70,10 @@ export class ProgressTracker {
         else if (isInspection(c.args.cmd) && !/^exit=[1-9]/.test(c.result) && this.readNew(inspectedPaths(c.args.cmd).map((p) => "file:" + p))) why.push("read something new");
       } else if ((c.name === "read_file" || c.name === "grep" || c.name === "list_files") && !/^ERROR/.test(c.result)) {
         const k = c.name === "read_file" ? "file:" + norm(String(c.args?.path ?? "")) : c.name + ":" + (c.args?.path ?? c.args?.pattern ?? ""); if (this.readNew([k])) why.push("read something new");
+      } else if ((c.name === "web_search" || c.name === "fetch_url") && !/^ERROR/.test(c.result) && !/^no results/.test(c.result)) {
+        // Looking something up is how a stuck agent gets unstuck (an unknown library, an error message): a new query or a new page is new information. Its own cap, so web reading cannot hide a loop for long.
+        const k = c.name === "web_search" ? "web:" + String(c.args?.query ?? "").toLowerCase().replace(/\s+/g, " ").trim() : "url:" + String(c.args?.url ?? "").replace(/[#?].*$/, "").replace(/\/+$/, "");
+        if (!this.web.has(k) && this.web.size < this.webCap) { this.web.add(k); why.push(c.name === "web_search" ? "searched the web for something new" : "read a new web page"); }
       }
     }
     this.stale = why.length ? 0 : this.stale + 1; this.reasons = why;

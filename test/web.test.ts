@@ -15,13 +15,15 @@ function fakeFetch(fail: string[] = []) {
     if (host.includes("duckduckgo")) return new Response(DDG, { status: 200 });
     if (host.includes("brave")) { assert.equal((init?.headers as Record<string, string>)["x-subscription-token"], "BK"); return Response.json({ web: { results: [{ title: "B <b>one</b>", url: "https://b.example", description: "brave hit" }] } }); }
     if (host.includes("exa")) return Response.json({ results: [{ title: "E", url: "https://e.example", text: "exa  hit" }] });
+    if (host === "192.168.1.56") { assert.match(url, /^http:\/\/192\.168\.1\.56:8080\/search\?q=q&format=json$/); return Response.json({ results: [{ title: "S", url: "https://s.example", content: "searx  hit" }, { title: "S2", url: "https://s2.example", content: "" }] }); }
+    if (host === "10.0.0.9") return new Response("forbidden", { status: 403 });
     if (host.includes("tavily")) return Response.json({ results: [{ title: "T", url: "https://t.example", content: "tavily hit" }] });
     throw new Error("unexpected " + url);
   };
   return { f, seen };
 }
 const withFetch = async (fx: ReturnType<typeof fakeFetch>, body: () => Promise<void>) => { const was = globalThis.fetch; globalThis.fetch = fx.f as typeof fetch; try { await body(); } finally { globalThis.fetch = was; } };
-const noEnv = { tavily: "", brave: "", exa: "" };
+const noEnv = { tavily: "", brave: "", exa: "", searxng: "" };
 
 test("auto picks the first engine with a key (Tavily, Brave, Exa), else keyless DuckDuckGo", () => {
   assert.equal(searchProvider({ keys: noEnv }).engine, "duckduckgo");
@@ -60,4 +62,15 @@ test("the chat agent offers web_search and fetch_url by default; web: false leav
 test("DuckDuckGo's bot check is reported as a block, not as 'no results' (which made the model retry forever)", async () => {
   const was = globalThis.fetch; globalThis.fetch = (async () => new Response("<html>anomaly-modal</html>", { status: 202 })) as typeof fetch;
   try { await assert.rejects(searchProvider({ keys: noEnv })("q", 3), /blocking automated searches.*Tavily, Brave or Exa key/); } finally { globalThis.fetch = was; }
+});
+
+test("SearXNG: your own server comes first in auto, its JSON results are read, and a server without JSON enabled says how to fix it", async () => {
+  assert.equal(searchProvider({ keys: { tavily: "T", brave: "B", exa: "E", searxng: "http://192.168.1.56:8080" } }).engine, "searxng");
+  assert.equal(searchProvider({ engine: "searxng", keys: noEnv }).engine, "duckduckgo", "chosen without an address");
+  const fx = fakeFetch();
+  await withFetch(fx, async () => {
+    assert.deepEqual(await searchProvider({ keys: { ...noEnv, searxng: "http://192.168.1.56:8080/" } })("q", 1), [{ title: "S", url: "https://s.example", snippet: "searx hit" }]);
+    const hits = await searchProvider({ keys: { ...noEnv, searxng: "http://10.0.0.9" } })("q", 3);
+    assert.match(hits[0].title, /searxng failed: .*formats: \[html, json\]/);
+  });
 });

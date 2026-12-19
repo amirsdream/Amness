@@ -651,7 +651,7 @@ export class App {
       const r = await this.agent.chat(this.session.messages, full, { images });
       this.session.messages = r.messages; ok = true;
       if (r.stopped === "budget") { const head = r.text.split("\n")[0]; this.notify("warn", head, ["", `  ${yellow("$")} ${head}`]); }
-      else if (r.stopped === "stuck") this.notify("warn", r.text + "; tell it what to try next", ["", `  ${yellow("!")} ${r.text}; tell it what to try next`]);
+      else if (r.stopped === "stuck") { const head = r.text.split("\n")[0], tail = r.text.includes("\n") ? "; its report is above: answer it to steer" : "; tell it what to try next"; this.notify("warn", head + tail, ["", `  ${yellow("!")} ${head}${tail}`]); }
       else if (r.stopped === "maxSteps") this.notify("warn", "stopped after the maximum number of steps; send a message to continue", ["", `  ${yellow("!")} stopped after the maximum number of steps; send a message to continue`]);
     } catch (e) {
       this.session.turns.pop();

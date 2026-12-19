@@ -107,3 +107,27 @@ test("harness: stalled after an edit and a passing check, the stagnation note sa
   const notes = seen.flat().filter((x) => x.role === "user" && /For \d+ turns nothing/.test(x.content ?? ""));
   assert.ok(notes.length && notes.every((x) => /your last check passed/.test(x.content ?? "") && /call `finish` now/.test(x.content ?? "")));
 });
+
+test("a new web search or a new page is new information; a repeat, an error or 'no results' is not, and web reading has its own cap", () => {
+  const t = new ProgressTracker(), turn = (name: string, args: unknown, result = "1. A\n   https://a\n   x") => t.observe({ calls: [{ name, args, result }], edits: [] });
+  assert.deepEqual(turn("web_search", { query: "django unfold css not loading" }), ["searched the web for something new"]);
+  assert.deepEqual(turn("web_search", { query: "Django  Unfold CSS not loading" }), [], "same query, other case and spacing");
+  assert.deepEqual(turn("fetch_url", { url: "https://unfoldadmin.com/docs/installation/" }), ["read a new web page"]);
+  assert.deepEqual(turn("fetch_url", { url: "https://unfoldadmin.com/docs/installation#static" }), [], "same page, other anchor");
+  assert.deepEqual(turn("web_search", { query: "other" }, "ERROR: DuckDuckGo is blocking automated searches"), []);
+  assert.deepEqual(turn("web_search", { query: "other 2" }, "no results; rephrase the query"), []);
+  for (let i = 0; i < 20; i++) turn("web_search", { query: `q${i}` });
+  assert.deepEqual(turn("web_search", { query: "one more" }), [], "after 12 lookups web reading no longer resets the counter");
+});
+
+test("harness: stopped for no progress, the model reports what it tried and what it needs, and the report stays in the history", async () => {
+  const q = [call("poke", { flip: true }), ...Array.from({ length: 30 }, (_, i) => (i % 2 ? call("poke", { flip: i % 4 === 1 }) : call("sh", { cmd: `npm test -- --run ${i}` })))];
+  const seen: Message[][] = [];
+  const web = defineTool({ name: "web_search", description: "", schema: { type: "object" }, run: () => "" });
+  const model: Model = async (m, specs) => { seen.push(m.map((x) => ({ ...x }))); return specs.length ? q.shift()! : { role: "assistant", content: "I tried X and Y. The CSS is not served. Should I try collectstatic, or switch the theme?" }; };
+  const r = await createHarness({ model, tools: [...tools(["exit=1\n4 failed"]), web], stagnationTurns: 4, maxSteps: 40 }).run("fix");
+  assert.equal(r.stopped, "stuck");
+  assert.match(r.text, /^stopped: no measurable progress[^\n]*\n\nI tried X and Y/);
+  assert.equal(r.messages[r.messages.length - 1].content, "I tried X and Y. The CSS is not served. Should I try collectstatic, or switch the theme?");
+  assert.ok(seen.some((m) => m.some((x) => x.role === "user" && /search the web for it \(web_search\)/.test(x.content ?? ""))), "the stagnation note points at web search when it is there");
+});

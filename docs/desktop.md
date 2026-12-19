@@ -73,7 +73,7 @@ Settings come from the same shared schema as `/settings` in the terminal. Projec
 | **Harness** | Individual guard toggles, `maxSteps`, `stagnationTurns`, `contextBudget`, `governRewrites`, reset defaults | `/harness` |
 | **Safety & quality** | OS sandbox, `verify` command, post-edit `check`, LSP diagnostics, independent reviewer, approval reviewer, permission rules | `/sandbox`, `/verify`, `/check`, `/lsp`, `/reviewer`, `/approver`, `/permissions` |
 | **Folders & trust** | Allowed folders outside the repo, trusted directories, reset project hook/plugin trust | `/dirs`, `/set trusted remove:<path>`, `/trust` |
-| **Search & memory** | Web search engine, Tavily, Brave and Exa keys, semantic embeddings toggle, browse/manage memory notes | `/set webSearch`, `/set tavilyKey`, `/set braveKey`, `/set exaKey`, `/memory embeddings`, `/memory` |
+| **Search & memory** | Web search engine, SearXNG server, Tavily, Brave and Exa keys, semantic embeddings toggle, browse/manage memory notes | `/set webSearch`, `/set searxngUrl`, `/set tavilyKey`, `/set braveKey`, `/set exaKey`, `/memory embeddings`, `/memory` |
 | **Advanced** | Shell binary, loop strategy, system prompt variant, cache keep-alive, plan cache | `/shell`, `/strategy`, `/prompt`, `/keepwarm`, `/plans` |
 | **Extend** | Plugins, hooks, skills, subagents, MCP servers, model profile, tool picker | `/plugins`, `/hooks`, `/skills`, `/agents`, `/mcp list`, `/profile`, `/tools` |
 | **About** | Version, active project path, config location, keyboard shortcuts | — |

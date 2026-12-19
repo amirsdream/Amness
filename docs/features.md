@@ -681,16 +681,25 @@ Amness makes the note name from the first words of the text.
 
 1. Ask a question that needs the web. The agent calls `web_search` when it decides it needs to.
 2. Choose the engine in settings (*Search & memory*) or with `/set webSearch <engine>`:
-   - `auto` (default): the first engine with a key, in this order: Tavily, Brave, Exa. With no key it uses DuckDuckGo.
+   - `auto` (default): your SearXNG server if you set its address, else the first engine with a key, in this order: Tavily, Brave, Exa. With neither it uses DuckDuckGo.
+   - `searxng`: your own search server (see below). No key, and searches stay on your network.
    - `tavily`, `brave` or `exa`: needs that engine's key (`/set tavilyKey`, `/set braveKey`, `/set exaKey`, or the `TAVILY_API_KEY`, `BRAVE_API_KEY`, `EXA_API_KEY` environment variables). Keys are kept in your system's key store.
    - `duckduckgo`: needs no key, but it blocks automated searches after a few quick queries. The tool then tells the agent it is blocked, so the agent does not retry again and again.
 3. If a keyed engine fails (for example, its quota is used up), that search falls back to DuckDuckGo, and the result says so.
-4. To turn a tool off, or load it only when needed, open `/tools` and change the *Web* group.
-5. Benchmark runs: `amness run --no-web` leaves both tools out. Evaluations (`amness eval`) never offer them, so results do not depend on what a search engine returns that day. The harness card records the engine as `tools.web`.
+4. **Search without a cloud key (good with a local model).** Run [SearXNG](https://docs.searxng.org/), a free meta-search engine, on your own machine or home server. It asks several engines for you, so one engine blocking you matters less. Start it with Docker, then allow JSON results in its `settings.yml`:
+
+   ```yaml
+   search:
+     formats: [html, json]
+   ```
+
+   Then `/set searxngUrl http://<host>:8080` (or the `SEARXNG_URL` environment variable). The model does not need to support anything special: Amness runs the search, and any model that can call tools can use it.
+5. To turn a tool off, or load it only when needed, open `/tools` and change the *Web* group.
+6. Benchmark runs: `amness run --no-web` leaves both tools out. Evaluations (`amness eval`) never offer them, so results do not depend on what a search engine returns that day. The harness card records the engine as `tools.web`.
 
 **Safety.** Text from the web is marked as untrusted data (see [Untrusted content](#untrusted-content-taint-and-secrets)). `fetch_url` refuses local and private addresses.
 
-**Status.** Default. Covered by automated tests (engine choice, fallback, the bot-check message). Not measured.
+**Status.** Default. Covered by automated tests (engine choice, fallback, the bot-check message, SearXNG). Not measured. A new search or a new page counts as progress for the no-progress guard (at most 12 per run).
 
 ## Code index
 
