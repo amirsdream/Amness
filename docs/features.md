@@ -681,7 +681,8 @@ Amness makes the note name from the first words of the text.
 
 1. Ask a question that needs the web. The agent calls `web_search` when it decides it needs to.
 2. Choose the engine in settings (*Search & memory*) or with `/set webSearch <engine>`:
-   - `auto` (default): your SearXNG server if you set its address, else the first engine with a key, in this order: Tavily, Brave, Exa. With neither it uses DuckDuckGo.
+   - `auto` (default): the model's own search if it has one (see below). If not, your SearXNG server if you set its address, else the first engine with a key, in this order: Tavily, Brave, Exa. With neither it uses DuckDuckGo.
+   - `provider`: the model's own search. On a model without one, it works like `auto`.
    - `searxng`: your own search server (see below). No key, and searches stay on your network.
    - `tavily`, `brave` or `exa`: needs that engine's key (`/set tavilyKey`, `/set braveKey`, `/set exaKey`, or the `TAVILY_API_KEY`, `BRAVE_API_KEY`, `EXA_API_KEY` environment variables). Keys are kept in your system's key store.
    - `duckduckgo`: needs no key, but it blocks automated searches after a few quick queries. The tool then tells the agent it is blocked, so the agent does not retry again and again.
@@ -694,12 +695,19 @@ Amness makes the note name from the first words of the text.
    ```
 
    Then `/set searxngUrl http://<host>:8080` (or the `SEARXNG_URL` environment variable). The model does not need to support anything special: Amness runs the search, and any model that can call tools can use it.
-5. To turn a tool off, or load it only when needed, open `/tools` and change the *Web* group.
-6. Benchmark runs: `amness run --no-web` leaves both tools out. Evaluations (`amness eval`) never offer them, so results do not depend on what a search engine returns that day. The harness card records the engine as `tools.web`.
+5. **The model's own search (Claude and OpenAI).** With Claude, or with an OpenAI model on the Responses API at api.openai.com, `auto` uses the provider's own search. You need no search key. Amness sends the provider's search tool in place of its own `web_search`, so the agent still sees one search tool. Each search shows in the chat like any other `web_search` call, in the terminal and the desktop app, with its query and the pages it found.
+   - **Cost.** The provider bills each search on top of tokens. Claude: $10 per 1,000 searches, and the results count as input tokens. OpenAI: $10 per 1,000 calls, and the search content counts as tokens at the model's price. A failed search is not billed.
+   - **When it is not used.** Ollama, custom servers, OpenRouter and OpenAI's Chat Completions keep Amness's own search. If your organization has turned web search off, or the model does not support it, Amness says so once and uses its own search from then on.
+   - With *Read untrusted content separately* (quarantine) on, the model's own search is not used. Its results go straight to the model, so the separate reader cannot read them first.
+   - Claude uses the basic search tool (`web_search_20250305`). It works on every Claude model and platform.
+6. To turn a tool off, or load it only when needed, open `/tools` and change the *Web* group. Off means off: when `web_search` is off, the provider's search is not sent either.
+7. Benchmark runs: `amness run --no-web` leaves both tools out. Evaluations (`amness eval`) never offer them, so results do not depend on what a search engine returns that day. The harness card records what ran the searches as `tools.web`: the engine's name, or `provider:anthropic` or `provider:openai`.
 
-**Safety.** Text from the web is marked as untrusted data (see [Untrusted content](#untrusted-content-taint-and-secrets)). `fetch_url` refuses local and private addresses.
+**Safety.** Text from the web is marked as untrusted data (see [Untrusted content](#untrusted-content-taint-and-secrets)). `fetch_url` refuses local and private addresses. With the provider's search, Amness sees only the titles, addresses and cited lines (the page text comes back encrypted). The taint check uses what it can see.
 
-**Status.** Default. Covered by automated tests (engine choice, fallback, the bot-check message, SearXNG). Not measured. A new search or a new page counts as progress for the no-progress guard (at most 12 per run).
+**Claude: clear old tool results on the server (opt-in).** Long Claude chats keep every tool result, because Amness never edits Claude's history (that would break the prompt cache). With `/set clearToolsAt 100000`, the API clears the oldest tool results once the prompt passes 100,000 tokens. It keeps the newest 4. Your saved chat does not change. Each clearing costs one new cache write, so it clears at least a quarter of that number at a time (at most 20,000 tokens). The chat shows each clearing as a trim. This uses Anthropic's context editing (beta). It is off by default because it is not measured yet.
+
+**Status.** Default. Covered by automated tests (engine choice, fallback, the bot-check message, SearXNG, the provider's search on Claude and OpenAI, the `/tools` off state, context editing requests). Not measured. A new search or a new page counts as progress for the no-progress guard (at most 12 per run). Clearing old tool results on Claude is opt-in and not measured.
 
 ## Code index
 

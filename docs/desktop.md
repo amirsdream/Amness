@@ -68,7 +68,7 @@ Settings come from the same shared schema as `/settings` in the terminal. Projec
 |---|---|---|
 | **Appearance** | Theme (System, Dark, Light, Retro), accent color, UI scale, chat font size, code font, density, reduce motion | Window-only |
 | **Chat** | Default permission mode for new windows, Enter vs. `⌘/Ctrl+Enter` to send, auto-fold finished turns, auto-expand current step, notifications | `/notify` (rest are window-only) |
-| **Model** | Cloud providers & saved servers, keys (**Manage…**), model, reasoning effort, fallback, per-role models, `toolChoice`, thinking budget, `keepThinking`, extra request JSON, OpenAI server compaction, router, wire API | `/provider`, `/connect`, `/model`, `/effort`, `/models`, `/set toolChoice`, `/set compactAt`, `/router`, `/api` |
+| **Model** | Cloud providers & saved servers, keys (**Manage…**), model, reasoning effort, fallback, per-role models, `toolChoice`, thinking budget, `keepThinking`, extra request JSON, OpenAI server compaction, Claude clearing of old tool results, router, wire API | `/provider`, `/connect`, `/model`, `/effort`, `/models`, `/set toolChoice`, `/set compactAt`, `/set clearToolsAt`, `/router`, `/api` |
 | **Context & limits** | Token budget per turn, context window, max concurrent requests, Claude `taskBudget` | `/budget`, `/set contextWindow`, `/set maxConcurrent`, `/set taskBudget` |
 | **Harness** | Individual guard toggles, `maxSteps`, `stagnationTurns`, `contextBudget`, `governRewrites`, reset defaults | `/harness` |
 | **Safety & quality** | OS sandbox, `verify` command, post-edit `check`, LSP diagnostics, independent reviewer, approval reviewer, permission rules | `/sandbox`, `/verify`, `/check`, `/lsp`, `/reviewer`, `/approver`, `/permissions` |

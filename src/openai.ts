@@ -1,4 +1,4 @@
-import type { Message, Model, ModelOpts, ToolSpec } from "./harness.ts";
+import type { Message, Model, ModelOpts, ServedCall, ToolSpec } from "./harness.ts";
 
 /**
  * Adapter for OpenAI and OpenAI-compatible servers. It speaks two wire APIs:
@@ -26,6 +26,12 @@ export type OpenAIOptions = {
   store?: boolean;
   /** stable key that improves prompt-cache hits across requests (OpenAI only) */
   promptCacheKey?: string;
+  /**
+   * OpenAI's own web search (Responses API on api.openai.com only; $10 per 1,000 calls plus the search content tokens): when the harness offers a `web_search` tool,
+   * it is sent as `{ type: "web_search" }` instead, so no search key is needed. Not on Chat Completions or other servers, which keep the harness's tool.
+   * If the tool is not offered (turned off in /tools), nothing is sent. Default on; if the model refuses the tool, the adapter says so once and sends the harness's tool.
+   */
+  webSearch?: boolean;
 };
 
 export class ApiError extends Error {
@@ -50,6 +56,8 @@ const warnedOnce = new Set<string>();
 /** Where adapter warnings go (the chat app shows them as notes). Each warning is given once per process. */
 export const onAdapterWarning = (fn: (msg: string) => void) => { adapterWarn = fn; };
 const warnOnce = (m: string) => { if (!warnedOnce.has(m)) { warnedOnce.add(m); adapterWarn(m); } };
+/** For other adapters: one note to the user through the same channel (once per process). */
+export const adapterNote = (m: string) => warnOnce(m);
 
 // ------------------------------------------------------------------ Responses API: request side
 /** Our transcript -> Responses `instructions` + `input` items. Reasoning/function-call items from the same model are replayed verbatim. */
@@ -78,6 +86,17 @@ const toResponsesTool = (t: ToolSpec) => ({
   strict: false,                                                                  // our schemas are not strict-mode shaped; be explicit instead of letting the API guess
 });
 
+/** The searches OpenAI ran inside a response (its `web_search_call` items), for the UI. Sources are listed when the response includes them. */
+export function servedWebCalls(items: any[]): ServedCall[] {
+  return items.filter((it) => it?.type === "web_search_call").map((it, i) => {
+    const a = it.action ?? {}, query = a.query ?? (Array.isArray(a.queries) ? a.queries.join("; ") : undefined);
+    const args: Record<string, unknown> = a.type === "search" || query !== undefined ? { query: query ?? "" } : a.url ? { url: a.url } : {};
+    const src: string[] = (a.sources ?? []).map((x: any) => x?.url).filter(Boolean);
+    const result = it.status === "failed" ? "ERROR: web search failed" : src.length ? src.map((u, k) => `${k + 1}. ${u}`).join("\n") : a.type && a.type !== "search" ? `${a.type.replace(/_/g, " ")}${a.url ? ` ${a.url}` : ""}` : "searched (sources not listed)";
+    return { id: String(it.id ?? `ws-${i}`), name: "web_search", args, result };
+  });
+}
+
 // ------------------------------------------------------------------ Responses API: response side
 /** A finished Responses object -> our Message. `raw` keeps every output item so the next request can replay reasoning. */
 export function fromResponse(resp: any, model: string): Message {
@@ -92,9 +111,9 @@ export function fromResponse(resp: any, model: string): Message {
     calls = []; keep = items.filter((i) => i.type === "message");
     text = `${text}\n[output hit the max_output_tokens limit; I'll redo that in smaller steps]`.trim();
   }
-  const u = resp.usage ?? {};
+  const u = resp.usage ?? {}, served = servedWebCalls(items);
   return {
-    role: "assistant", content: text || null, ...(calls.length && { tool_calls: calls }), raw: { api: "responses", model, items: keep },
+    role: "assistant", content: text || null, ...(calls.length && { tool_calls: calls }), ...(served.length && { served }), raw: { api: "responses", model, items: keep },
     usage: {
       prompt_tokens: u.input_tokens ?? 0, completion_tokens: u.output_tokens ?? 0, total_tokens: u.total_tokens ?? (u.input_tokens ?? 0) + (u.output_tokens ?? 0),
       cached_tokens: u.input_tokens_details?.cached_tokens ?? 0, reasoning_tokens: u.output_tokens_details?.reasoning_tokens ?? 0,
@@ -176,6 +195,7 @@ export function openai(opts: OpenAIOptions = {}): Model {
   // optional request fields a server may not know; if it says so we stop sending that one field
   const OPTIONAL = ["prompt_cache_key", "prompt_cache_retention", "include", "stream_options", "parallel_tool_calls", "context_management"], dropped = new Set<string>();
   let useResponses = mode === "responses" || (mode === "auto" && official && isReasoningModel(model));
+  let search = opts.webSearch ?? true;
   let sendSummary = opts.summary ?? true, sendEffort = opts.effort !== undefined, chatNoReasoning = false, flips = 0, chatRefused = false;
 
   /** POST with retry/backoff on 408/429/5xx and network errors; other 4xx become ApiError immediately. */
@@ -204,12 +224,13 @@ export function openai(opts: OpenAIOptions = {}): Model {
   async function viaResponses(messages: Message[], tools: ToolSpec[], o: ModelOpts): Promise<Message> {
     const { instructions, input } = toResponsesInput(messages, model);
     const reasoning = isReasoningModel(model) ? { ...(sendEffort && opts.effort ? { effort: opts.effort } : {}), ...(sendSummary ? { summary: "auto" } : {}) } : undefined;
-    const store = opts.store ?? false;
+    const store = opts.store ?? false, searching = search && official && tools.some((t) => t.name === "web_search");
+    const include = [...(reasoning && !store ? ["reasoning.encrypted_content"] : []), ...(searching ? ["web_search_call.action.sources"] : [])];
     const body: any = {
       model, input, ...(instructions && { instructions }), store, stream: !!o.onText,
-      ...(tools.length && { tools: tools.map(toResponsesTool), tool_choice: o.toolChoice ?? "auto" }),
+      ...(tools.length && { tools: tools.map((t) => (searching && t.name === "web_search" ? { type: "web_search" } : toResponsesTool(t))), tool_choice: o.toolChoice ?? "auto" }),
       ...(reasoning && Object.keys(reasoning).length && { reasoning }),
-      ...(reasoning && !store && { include: ["reasoning.encrypted_content"] }),     // older reasoning models only return the replayable blob when asked; newer ones always do
+      ...(include.length && { include }),     // older reasoning models only return the replayable blob when asked; newer ones always do
       ...(opts.promptCacheKey && official && { prompt_cache_key: opts.promptCacheKey, prompt_cache_retention: "24h" }),   // keep the cached prefix alive across idle gaps; dropped automatically if a model refuses it
       ...(opts.compactAt && official && { context_management: [{ type: "compaction", compact_threshold: opts.compactAt }] }),
       ...opts.extra, ...o.request,
@@ -254,6 +275,7 @@ export function openai(opts: OpenAIOptions = {}): Model {
       catch (e) {
         if (!(e instanceof ApiError) || step >= 6) throw e;
         const msg = e.message;
+        if (useResponses && search && official && e.status === 400 && /web_search/i.test(msg) && tools.some((t) => t.name === "web_search")) { search = false; warnOnce(`OpenAI's own web search was refused for ${model} (${msg.slice(0, 160)}); using the web_search engine of Amness instead`); continue; }
         const refused = e.status === 400 && /unknown|unsupported|unrecognized|not permitted|invalid/i.test(msg) ? OPTIONAL.find((k) => msg.includes(k) && !dropped.has(k)) : undefined;
         if (refused) { dropped.add(refused); continue; }                                    // e.g. a gateway that has never heard of prompt_cache_key
         // the server tells us which endpoint to use

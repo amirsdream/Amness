@@ -15,7 +15,13 @@ export type Message = { role: "system" | "user" | "assistant" | "tool"; content:
   /** Provider-native content blocks (e.g. Claude thinking blocks). Kept verbatim in history and handed back to the adapter. */
   raw?: unknown;
   /** The thinking that came with this reply from an OpenAI-compatible server (llama.cpp, vLLM, Ollama). Sent back only when the model keeps its thinking (`keepThinking`). */
-  thinking?: string };
+  thinking?: string;
+  /** Tool calls the provider ran itself inside this reply (its own web search): shown like tool calls, never run again. Not kept in history (the native blocks in `raw` are). */
+  served?: ServedCall[];
+  /** Old tool results the provider cleared on its side for this request (Claude context editing): how many and about how many tokens. */
+  cleared?: { uses: number; tokens: number } };
+/** A tool call the provider ran on its side: `result` is what the provider shows of it (titles and addresses), `seen` is text that came back with it (cited passages), for the untrusted-text check. */
+export type ServedCall = { id: string; name: string; args: Record<string, unknown>; result: string; seen?: string };
 export type ToolSpec = { name: string; description: string; parameters: Schema };
 /** Any chat model: messages + tool specs in, assistant message out (attach `usage` if known). See openai.ts. */
 export type ModelOpts = { signal?: AbortSignal; /** Told the exact body an adapter sends to the provider (after any retry it is the last one sent), and where to. Adapters that build an HTTP body call it; others do not. */ onWire?: (w: WireRequest) => void; /** "required": the model must call a tool (the server then constrains its output to a valid call); default "auto". */ toolChoice?: "auto" | "required"; /** Cap on generated tokens for this call (used for cache keep-alive pings; adapters may ignore it). */ maxTokens?: number; /** Cap on thinking tokens for this call (OpenAI-compatible servers that support it; others ignore it). */ thinkingBudget?: number; /** Send the earlier replies' thinking back with the history, so the model does not work it all out again. */ keepThinking?: boolean; /** Extra fields for the request body (from the model's profile). */ request?: Record<string, unknown>; /** Called with each piece of assistant text as it is generated (streaming adapters only). */ onText?: (delta: string) => void; /** Called with pieces of the model's reasoning summary, where the provider exposes one. */ onThinking?: (delta: string) => void };
@@ -791,6 +797,13 @@ export function createHarness(o: Options) {
         if (pe?.calls) m.tool_calls = pe.calls.length ? pe.calls.map((c, i) => ({ id: c.id || `user-${step}-${i}`, type: "function" as const, function: { name: c.name, arguments: c.args } })) : undefined; }
       if (recording()) emit({ kind: "model", message: { role: m.role, content: m.content, ...(m.tool_calls && { tool_calls: m.tool_calls }), ...(m.usage && { usage: m.usage }) } });
       emit({ kind: "turn", step, tokens, prompt: m.usage?.prompt_tokens ?? 0, completion: m.usage?.completion_tokens ?? 0, cached: m.usage?.cached_tokens ?? 0, reasoning: m.usage?.reasoning_tokens ?? 0 });
+      // Searches the provider ran itself (Claude's or OpenAI's web search): shown like tool calls, counted as progress, and their visible text joins the untrusted pool.
+      for (const sc of m.served ?? []) {
+        const args = JSON.stringify(sc.args); emit({ kind: "toolstart", id: sc.id, name: sc.name, args }); emit({ kind: "tool", id: sc.id, name: sc.name, args, result: sc.result });
+        turnCalls.push({ name: sc.name, args: sc.args, result: sc.result });
+        const flat = `${sc.result} ${sc.seen ?? ""}`.replace(/\s+/g, " ").toLowerCase(); if (poolSize < 400_000) { untrustedPool.push({ source: `${sc.name} (provider)`, text: flat }); poolSize += flat.length; }
+      }
+      if (m.cleared?.uses) emit({ kind: "trim", saved: m.cleared.tokens * 4, what: `provider cleared ${m.cleared.uses} old tool result${m.cleared.uses === 1 ? "" : "s"} (context editing, ~${m.cleared.tokens} tokens)` });
       if (m.content?.trim()) emit({ kind: "assistant", text: m.content, streamed });
       msgs.push({ role: "assistant", content: m.content ?? null, ...(m.tool_calls?.length && { tool_calls: m.tool_calls }), ...(m.raw !== undefined && { raw: m.raw }) });
       if (!m.tool_calls?.length) {

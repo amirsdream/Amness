@@ -6,7 +6,7 @@ import { cachedModel } from "../src/respcache.ts";
 import { promptPlugin, harnessCard, quarantineReader, Budget, Tracer, Hooks, Permissions, projectConfigFingerprint, createCodeAgent, startLive, setShell, loadPlugins, importPlugins, loadProfile, GUARD_NAMES, applySandboxEngine, modelJudge, rolloutSummary, withEarlier, type Guard, type Profile, readImage, visionLikely, bestOfN, parallelParts, isRepo, type Approve, type Event } from "../src/index.ts";
 import { McpHub } from "../src/mcp.ts";
 import { cliEntries, hubOptions, mcpEntries } from "./mcpconfig.ts";
-import { PROVIDERS, keyFor, loadConfig, ready, searchFor, useServer, windowFor, type ProviderId } from "./config.ts";
+import { PROVIDERS, keyFor, loadConfig, ready, searchFor, useServer, webLabel, windowFor, type ProviderId } from "./config.ts";
 import { detectWindow } from "./models.ts";
 import { wireModels, type Wired } from "./roles.ts";
 import { finishBackground, startBackground } from "./bgrun.ts";
@@ -122,6 +122,7 @@ export async function runHeadless(argv: string[]): Promise<number> {
   if (localWeight !== undefined && !(localWeight >= 0 && localWeight <= 1)) { console.error(`--local-weight must be between 0 and 1, not ${lw}`); return 2; }
   const budget = new Budget({ maxTokens, tierWeights: localWeight !== undefined ? { local: localWeight } : undefined });
   const make = (c: typeof cfg) => (bool("--cache") ? cachedModel(createModel(c), { dir: join(cwd, ".amness", "cache", "responses"), salt: `${c.provider}|${c.baseUrl}|${c.model}|${c.effort ?? ""}` }) : createModel(c));
+  if (bool("--quarantine")) cfg.quarantine = true;                       // before the models are built: with quarantine on, the provider's own web search is not used
   for (const r of ["explore", "compact", "review", "cheap", "approve", "quarantine", "advisor"] as const) { const v = val(`--${r}-model`); if (v) cfg.models = { ...cfg.models, [r]: v }; }
   { const f = val("--fallback"); if (f) cfg.fallback = f; if (bool("--router")) cfg.router = true; const l = val("--ladder"); if (l) cfg.ladder = l.split(",").map((x) => x.trim()).filter(Boolean); const ls = val("--ladder-start"); if (ls !== undefined) cfg.ladderStart = Number(ls); }
   if (cfg.router && !cfg.models?.cheap) { console.error("--router needs a cheap model (--cheap-model <ref>, or models.cheap in the config)"); return 2; }
@@ -187,7 +188,7 @@ export async function runHeadless(argv: string[]): Promise<number> {
     roles: wired.labels, tier: wired.model.card?.tier ?? null, router: !!cfg.router, subagents, verify: verify ?? null, memory: !noMemory, quarantine: !!(bool("--quarantine") || cfg.quarantine),
     harnessCard: harnessCard({ version: VERSION, model: { provider: cfg.server ? `server:${cfg.server}` : cfg.provider, id: cfg.model, tier: wired.model.card?.tier, window: contextWindow ?? null, profileSources: profSources }, roles: wired.labels, router: !!cfg.router, fallback: wired.labels.fallback,
       maxSteps: maxSteps ?? 40, maxTime: maxTime || null, maxTokens, off, toolChoice: toolChoice ?? "auto", textToolCalls: !!wired.model.card?.caps?.textToolCalls, thinkingBudget: thinkingBudget ?? null, keepThinking: !!keepThinking, subagents, plugins: loadedPlugins.plugins.map((p) => p.name ?? "plugin"),
-      sandbox: sandbox ?? null, sandboxEngine: cfg.sandboxEngine ?? null, quarantine: !!(bool("--quarantine") || cfg.quarantine), verify: verify ?? null, review: bool("--review"), approvalReviewer: bool("--approval-reviewer"), trace: !!tracer, memory: !noMemory, web: bool("--no-web") ? null : searchFor(cfg).engine }) }));
+      sandbox: sandbox ?? null, sandboxEngine: cfg.sandboxEngine ?? null, quarantine: !!(bool("--quarantine") || cfg.quarantine), verify: verify ?? null, review: bool("--review"), approvalReviewer: bool("--approval-reviewer"), trace: !!tracer, memory: !noMemory, web: bool("--no-web") ? null : webLabel(cfg) }) }));
   const agent = createCodeAgent({
     web: bool("--no-web") ? false : searchFor(cfg),
     advisor: nativeAdvisor(cfg) ? "native" : wired.advisor, ladder: wired.ladder, subagents, exploreRanges: bool("--explore-ranges") || cfg.exploreRanges || undefined, stableTools: bool("--stable-tools") || cfg.stableTools || undefined,
