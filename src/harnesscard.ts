@@ -13,7 +13,7 @@ export type HarnessCardInput = {
   off?: Guard[]; toolChoice?: string; textToolCalls?: boolean; thinkingBudget?: number | null; keepThinking?: boolean;
   tools?: string[]; subagents?: boolean; plugins?: string[]; mcp?: number;
   sandbox?: string | null; sandboxEngine?: string | null; quarantine?: boolean; taint?: string;
-  verify?: string | null; review?: boolean; approvalReviewer?: boolean; earlyHandoff?: boolean;
+  verify?: string | null; review?: boolean; approvalReviewer?: boolean; earlyHandoff?: boolean; finishGate?: boolean;
   trace?: boolean; memory?: boolean; /** the web_search engine, or null when the run had no web tools */ web?: string | null;
 };
 
@@ -24,7 +24,7 @@ export type HarnessCard = {
   context: { window: number | null; compaction: boolean; condense: boolean; pinRules: boolean; keepThinking: boolean; thinkingBudget: number | null; memory: boolean; earlyHandoff: boolean };
   scheduling: { parallelReads: boolean; loopGuard: boolean; stuck: boolean; stagnation: boolean; wrapup: boolean; nudge: boolean };
   observability: { trace: boolean; events: "jsonl" };
-  verification: { verify: string | null; ledger: boolean; coverage: boolean; audit: boolean; review: boolean };
+  verification: { verify: string | null; ledger: boolean; coverage: boolean; audit: boolean; review: boolean; finishGate: boolean };
   governance: { sandbox: string | null; sandboxEngine: string | null; taint: string; quarantine: boolean; approvalReviewer: boolean; redact: boolean; profileSources: string[] };
 };
 
@@ -38,7 +38,7 @@ export function harnessCard(i: HarnessCardInput): HarnessCard {
     context: { window: i.model.window ?? null, compaction: on("compact"), condense: on("condense"), pinRules: on("pin"), keepThinking: !!i.keepThinking, thinkingBudget: i.thinkingBudget ?? null, memory: i.memory !== false, earlyHandoff: !!i.earlyHandoff },
     scheduling: { parallelReads: on("schedule"), loopGuard: on("loop"), stuck: on("stuck"), stagnation: on("stagnation"), wrapup: on("wrapup"), nudge: on("nudge") },
     observability: { trace: !!i.trace, events: "jsonl" },
-    verification: { verify: i.verify ?? null, ledger: on("ledger"), coverage: on("coverage"), audit: on("audit"), review: !!i.review && on("review") },
+    verification: { verify: i.verify ?? null, ledger: on("ledger"), coverage: on("coverage"), audit: on("audit"), review: !!i.review && on("review"), finishGate: !!i.finishGate },
     governance: { sandbox: i.sandbox ?? null, sandboxEngine: i.sandboxEngine ?? null, taint: i.taint ?? "ask", quarantine: !!i.quarantine, approvalReviewer: !!i.approvalReviewer, redact: on("redact"), profileSources: i.model.profileSources ?? [] },
   };
 }

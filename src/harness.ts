@@ -360,6 +360,8 @@ export type Options = {
   compactModel?: Model;
   /** Write the handoff note in the background once the context passes 70% of the window, so the run does not stop to wait for it at 90%. The messages written after the note was started are kept word for word. Window-aware runs only (`contextWindow`). Default off: not measured. */
   earlyHandoff?: boolean;
+  /** Finish gate: a run that ends with plain text after it edited files or ran commands gets ONE reminder to call `finish`, so the finish checks (ledger, coverage, audit, verify, reviewer) run. A second text answer is accepted. `"edits"` (chat mode): only a run that edited files; a question that only reads never gets it. Default off: not measured. */
+  finishGate?: boolean | "edits";
   /** Emit `run` and `model` events with full message content, so a trace can be replayed later (see `replay`). Larger traces; off unless asked. */
   record?: boolean | (() => boolean);
   /** Lifecycle hooks (see `Hooks`). PreToolUse can block or rewrite a call, PostToolUse can add context to a result, Stop can reject a finish, PreCompact can veto trimming. */
@@ -623,7 +625,7 @@ export function createHarness(o: Options) {
     const advised = new Set<string>(), tried = new Set<string>(), lad = o.ladder;
     meter = lad ? new RiskMeter() : undefined; lad?.moveTo(lad.start);   // every run (a task, a chat turn, an eval case) starts on the start tier
     const adviceFor = async (why: "start" | "stuck" | "finish") => { if (!o.advise || advised.has(why)) return undefined; advised.add(why); try { const a = (await o.advise(why, msgs))?.trim(); if (a) emit({ kind: "hook", event: "Advisor", detail: `${why}: ${a.slice(0, 160)}`, blocked: false }); return a || undefined; } catch { return undefined; } };
-    let epoch = 0, ledgerRejects = 0, reviewRejects = 0, coverageRejects = 0, stagnationWarned = false; const progress = new ProgressTracker(); let turnCalls: TurnFacts["calls"] = [], turnEdits: TurnFacts["edits"] = [];   // bumped by every file edit: repeating a call is only suspicious if nothing changed in between (re-running tests after an edit is normal)
+    let epoch = 0, ran = 0, gated = false, ledgerRejects = 0, reviewRejects = 0, coverageRejects = 0, stagnationWarned = false; const progress = new ProgressTracker(); let turnCalls: TurnFacts["calls"] = [], turnEdits: TurnFacts["edits"] = [];   // bumped by every file edit: repeating a call is only suspicious if nothing changed in between (re-running tests after an edit is normal)
     let max = o.maxSteps ?? card.maxSteps ?? 30, extended = false, lastProgress = -Infinity, lastWhy: string[] = [];
     /** At the step limit: grant the one extension when the run is still making progress (Options.extend). Returns true when the loop goes on. */
     const extendAt = (step: number): boolean => {
@@ -867,6 +869,12 @@ export function createHarness(o: Options) {
           msgs.push({ role: "user", content: "Don't stop to describe. Do it now with a tool call, or call `finish` if truly done." });
           continue;
         }
+        if (o.finishGate && !gated && (epoch > 0 || (o.finishGate !== "edits" && ran > 0))) {   // edited or ran something, then stopped in plain text: the finish checks never ran
+          gated = true;
+          emit({ kind: "nudge", detail: "finish gate: ended in text after changes" });
+          msgs.push({ role: "user", content: "Call finish with what you changed and how you checked it." });
+          continue;
+        }
         return end(text, false, step + 1);
       }
       // Scheduling: runs of read-only / parallel-safe calls (reads, searches, subagents) go concurrently, up to MAX_PARALLEL;
@@ -992,6 +1000,7 @@ export function createHarness(o: Options) {
         catch (e) { result = `ERROR: ${(e as Error).message}`; }
         if (ckey && !hit && !/^ERROR/.test(result)) tcache!.set(ckey, { world, stamp, result, callId: c.id });
         if (!t!.readOnly) world++;                                                                                                            // anything that may change state invalidates every stored read
+        if (name === "sh") ran++;
         if (name === "sh" && !off.has("ledger")) o.ledger?.onCommand(String(args.cmd ?? ""), result);
         if (o.redact && !off.has("redact")) { const rr = redact(result); if (rr.count) { result = rr.text; emit({ kind: "hook", event: "Redact", detail: `masked ${rr.count} secret(s) (${rr.kinds.join(", ")}) in the output of ${name}`, blocked: false }); } }
         if (t!.untrusted) {
