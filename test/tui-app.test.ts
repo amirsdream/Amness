@@ -929,3 +929,39 @@ test("yolo never answers a safety-floor question: a download-and-run script stil
   for (let i = 0; i < 150 && t.app.running; i++) await sleep(20);
   await t.key(KEY.ctrlD); await t.app.done;
 });
+
+test("work style: /style agentic bundles the step extension, early handoff, the finish checks and the note; /style interactive brings today's settings back", async () => {
+  const files = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`f${i}.txt`, `file ${i}\n`]));
+  const t = rig(Array.from({ length: 8 }, (_, i) => call("read_file", { path: `f${i}.txt` })), { files, cfg: { harness: { maxSteps: 4, off: ["coverage", "nudge"] } } }); await t.start();
+  const before = t.app.harnessOptions() as any;
+  assert.equal(before.extend, undefined); assert.equal(before.earlyHandoff, undefined); assert.deepEqual([...before.off].sort(), ["coverage", "nudge"]);
+  await t.submit("/style agentic"); assert.ok(await t.until(() => t.has(/style agentic: the model decides instead of asking/)));
+  assert.match(t.text().replace(/\s+/g, " "), /permission mode \(default\) is not changed: Amness still asks before edits/);
+  assert.equal(t.app.cfg.style, "agentic"); assert.equal(t.app.mode, "default");
+  const on = t.app.harnessOptions() as any;
+  assert.equal(on.extend, true); assert.equal(on.earlyHandoff, true); assert.deepEqual(on.off, ["nudge"]);
+  assert.match(t.screen(), /⇢ agentic/);
+  await t.submit("read the files");
+  assert.ok(await t.until(() => t.idle() && t.has(/maximum number of steps/)));
+  assert.ok(t.has(/step limit raised once: 4 → 6/), t.text());
+  assert.ok(t.seen[0].msgs.some((m) => m.role === "user" && /Work style: agentic/.test(m.content ?? "")), "the note goes with the first model call");
+  assert.equal(t.seen.slice(1).filter((s) => s.msgs.filter((m) => /Work style: agentic/.test(m.content ?? "")).length !== 1).length, 0, "only once per request");
+  await t.submit("/style interactive"); assert.ok(await t.until(() => t.has(/style interactive: today's behaviour/)));
+  assert.equal(t.app.cfg.style, undefined); assert.deepEqual(t.app.harnessOptions(), before);
+  assert.doesNotMatch(t.screen(), /⇢ agentic/);
+  const n = t.seen.length; await t.submit("again");
+  assert.ok(await t.until(() => t.idle() && t.seen.length > n));
+  assert.equal(t.seen[n].msgs.filter((m) => /Work style: agentic/.test(m.content ?? "")).length, 1, "no new note after switching back");
+  await t.key(KEY.ctrlD);
+});
+
+test("work style agentic: a finish that changed files without the report is sent back once; the full-screen header shows the style", async () => {
+  const t = rig([call("read_file", { path: "a.txt" }), call("edit_file", { path: "a.txt", old: "two", new: "2" }), call("finish", { summary: "Done." }), call("finish", { summary: "Changed: a.txt. Checked: read it back. Assumptions: none. Left: nothing." })], { ui: "full", cols: 120, cfg: { style: "agentic" } }); await t.start();
+  assert.match(t.screen(), /⇢ agentic/);
+  (t.app as any).setMode("yolo");
+  await t.submit("change two to 2");
+  assert.ok(await t.until(() => t.idle() && t.seen.length === 4), String(t.seen.length) + JSON.stringify(t.seen.at(-1)?.msgs.slice(-3)));
+  assert.ok(t.seen[3].msgs.some((m) => /final summary must end with the report.*missing: Changed, Checked, Assumptions, Left/s.test(m.content ?? "")), JSON.stringify(t.seen[3].msgs.slice(-2)));
+  assert.equal(readFileSync(join(t.dir, "a.txt"), "utf8"), "one\n2\n");
+  await t.key(KEY.ctrlD);
+});

@@ -83,6 +83,25 @@ test("amness run: --plugin loads a plugin file for this run (its tool is offered
   } finally { api.close(); }
 });
 
+test("amness run: --style agentic bundles the step extension, early handoff, the finish checks and the note, and the config line and harness card record it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "amness-st-"));
+  const api = await mockOpenAI([tc("1", "finish", { summary: "nothing to change" }), tc("2", "finish", { summary: "nothing to change" })]);
+  try {
+    const r = await cli(["run", "--provider", "custom", "--base-url", api.url, "--model", "m", "--cwd", dir, "--json", "--off", "nudge,coverage", "--style", "agentic", "go"]);
+    assert.equal(r.code, 0, r.err);
+    const cfg = JSON.parse(r.out.split("\n")[0]);
+    assert.equal(cfg.style, "agentic"); assert.equal(cfg.extend, true); assert.deepEqual(cfg.guardsOff, ["nudge"]); assert.ok(cfg.plugins.includes("style-agentic"));
+    assert.equal(cfg.harnessCard.execution.style, "agentic"); assert.equal(cfg.harnessCard.execution.extend, "half"); assert.equal(cfg.harnessCard.context.earlyHandoff, true); assert.equal(cfg.harnessCard.verification.coverage, true);
+    assert.ok(api.seen[0].messages.some((m: any) => m.role === "user" && /Work style: agentic/.test(m.content ?? "")));
+    const plain = await cli(["run", "--provider", "custom", "--base-url", api.url, "--model", "m", "--cwd", dir, "--json", "--off", "coverage", "go"]);
+    const c2 = JSON.parse(plain.out.split("\n")[0]);
+    assert.equal(c2.style, "interactive"); assert.equal(c2.extend, null); assert.deepEqual(c2.guardsOff, ["coverage"]); assert.equal(c2.harnessCard.execution.style, "interactive"); assert.equal(c2.harnessCard.context.earlyHandoff, false);
+    assert.ok(!api.seen[1].messages.some((m: any) => /Work style: agentic/.test(m.content ?? "")));
+    const bad = await cli(["run", "--provider", "custom", "--base-url", api.url, "--model", "m", "--cwd", dir, "--style", "lazy", "go"]);
+    assert.equal(bad.code, 2); assert.match(bad.err, /--style must be interactive or agentic/);
+  } finally { api.close(); }
+});
+
 test("amness run: --max-time tells the agent to wrap up near the end, then stops cleanly and still writes the result line (stopped: time)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "amness-mt-")), seen: any[] = [];
   const srv = createServer((req, res) => {

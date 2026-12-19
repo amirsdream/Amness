@@ -5,7 +5,7 @@ import { formatDoctor, loadProfile, runDoctor, writeProfile } from "../../src/in
 import { previewLines, relatives } from "./session.ts";
 import { GUARDS, harnessView } from "./harnessinfo.ts";
 import { SCOPE_LABEL, applySettings, settingsView, showValue, type SettingChange, type SettingItem, type SettingValue } from "./settings.ts";
-import { SHELL_CHOICES, STRATEGIES, chooseShell, currentShell, loadPrompts, setShell, shellFallbackNote } from "../../src/index.ts";
+import { SHELL_CHOICES, STRATEGIES, isStyle, chooseShell, currentShell, loadPrompts, setShell, shellFallbackNote } from "../../src/index.ts";
 import { join, resolve, sep } from "node:path";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -625,6 +625,13 @@ export function buildCommands(): Cmd[] {
       if (arg === "off") { a.cfg.strategy = undefined; a.saveConfig(); a.buildAgent(); return void a.say("strategy off", dim); }
       if (!names.includes(arg)) return void a.say(`unknown strategy "${arg}". Choose one of ${names.join(", ")}, or off`, dim);
       a.cfg.strategy = arg; a.saveConfig(); a.buildAgent(); a.say(`strategy ${arg} on`, dim);
+    } },
+    { name: "style", help: "work style: interactive (default) or agentic (a task you hand off and check later)", args: "[interactive|agentic]", run: (a, arg) => {
+      const cur = a.cfg.style ?? "interactive", w = arg.trim().toLowerCase(), ask = a.mode === "default" || a.mode === "plan" ? ` Your permission mode (${a.mode}) is not changed: Amness still asks before ${a.mode === "plan" ? "it leaves plan mode" : "edits and commands"}.` : "";
+      if (!w) return void a.say(`style: ${cur}. interactive is today's behaviour. agentic is for a task you hand off and check later: the model decides instead of asking and states its assumptions, the step extension and early handoff are on, the finish checks stay on, your token cap still applies, and the summary ends with a report (changed, checked, assumptions, left). It never changes the permission mode. Use /style agentic or /style interactive. Not measured yet.`, dim);
+      if (!isStyle(w)) return void a.say(`unknown style "${arg.trim()}". Choose interactive or agentic`, red);
+      a.cfg.style = w === "interactive" ? undefined : w; a.saveConfig(); a.buildAgent(); a.render();
+      a.say(w === "agentic" ? `style agentic: the model decides instead of asking, step extension and early handoff on, finish checks on, a final report.${ask}${a.running ? " It takes effect from your next message." : ""}` : `style interactive: today's behaviour${a.running ? " from your next message" : ""}`, dim);
     } },
     { name: "plugins", help: "plugins: list · add <git URL | owner/repo | npm:pkg | folder> · browse · remove · update · catalog add|remove|update", args: "[add <source> · browse [words] · remove <name> · update [name] · catalog [add <url> | remove <name> | update]]", run: async (a, arg) => {
       const [sub = "", ...rest] = arg.trim().split(/\s+/).filter(Boolean), what = rest.join(" ");

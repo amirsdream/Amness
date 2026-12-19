@@ -55,6 +55,8 @@ export const GROUPS: { id: string; label: string; lead: string }[] = [
 
 const DEFS: Def[] = [
   // chat
+  { group: "chat", id: "style", label: "Work style", help: "Interactive is today's behaviour. Agentic is for a task you hand off and check later: the model decides instead of asking, the step extension and early handoff are on, the finish checks stay on, and the summary ends with a report. It does not change the permission mode: in Ask mode Amness still asks before edits. Not measured yet.", kind: "choice",
+    read: (a) => ({ value: a.cfg.style ?? "interactive", options: [{ value: "interactive", label: "Interactive" }, { value: "agentic", label: "Agentic (hand off)" }] }), write: (_, v) => `/style ${v}` },
   { group: "chat", id: "notify", label: "Notifications", help: "When a long turn ends or approval is needed while you are in another window.", kind: "toggle", read: (a) => ({ value: a.cfg.notify !== "off" }), write: (_, v) => `/notify ${onoff(v)}` },
   // model
   { group: "model", id: "provider", label: "Provider", help: "A cloud provider, or a server you saved (Ollama, custom).", kind: "choice",
@@ -198,7 +200,7 @@ const shownIn = (d: Def, front: "terminal" | "desktop") => !d.only || d.only ===
 
 /** The config key behind a setting, for the ones kept in the config files (layers). Others (verify, check, folders) are per project already. */
 const HARNESS = ["maxSteps", "stagnationTurns", "contextBudget", "governRewrites", "earlyHandoff", "finishGate", "extend", "harnessReset"];
-const CONFIG_IDS = new Set(["notify", "provider", "model", "effort", "fallback", "router", "api", "maxConcurrent", "contextWindow", "taskBudget", "compactAt", "clearToolsAt", "sandbox", "sandboxEngine", "sandboxImage", "sandboxRuntime", "lsp", "exploreRanges", "review", "approvalReviewer", "quarantine", "embeddings", "shell", "strategy", "prompt", "keepWarm", "stableTools", "plans", "theme", "vim", "fullTrace", "traceLimitMb"]);
+const CONFIG_IDS = new Set(["notify", "provider", "model", "effort", "fallback", "router", "api", "maxConcurrent", "contextWindow", "taskBudget", "compactAt", "clearToolsAt", "sandbox", "sandboxEngine", "sandboxImage", "sandboxRuntime", "lsp", "exploreRanges", "review", "approvalReviewer", "quarantine", "embeddings", "shell", "strategy", "style", "prompt", "keepWarm", "stableTools", "plans", "theme", "vim", "fullTrace", "traceLimitMb"]);
 export const configKeyOf = (id: string): string | undefined => (id === "budget" ? "maxTokens" : HARNESS.includes(id) ? "harness" : CONFIG_IDS.has(id) ? id : undefined);
 /** Your own settings: never saved to a project file (where your key goes, how your terminal looks). */
 const PERSONAL_IDS = new Set(["provider", "notify", "embeddings", "keepWarm", "theme", "vim", "tavilyKey", "braveKey", "exaKey", "webSearch", "searxngUrl", "maxConcurrent", "fullTrace", "traceLimitMb"]);

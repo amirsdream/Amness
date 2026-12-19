@@ -49,6 +49,7 @@ export function argOptions(a: App, cmd: string, words: string[]): ArgResult {
     case "todos": return first ? ok(opts(["edit", "change the agent's checklist"])) : ok([]);
     case "theme": return first ? ok(themeNames().map((n) => ({ value: n, detail: THEMES[n].label }))) : ok([]);
     case "shell": return first ? ok(SHELL_CHOICES.map((n) => ({ value: n, detail: n === "auto" ? "detect from your system" : undefined }))) : ok([]);
+    case "style": return first ? ok(opts(["interactive", "today's behaviour (default)"], ["agentic", "a task you hand off: decide instead of asking, final report"])) : ok([]);
     case "strategy": return first ? ok([...Object.keys(STRATEGIES).map((n) => ({ value: n })), { value: "off", detail: "the default loop" }]) : ok([]);
     case "prompt": return first ? ok([...loadPrompts(a.cwd).map((p) => ({ value: p.id, detail: "from .amness/prompts" })), { value: "list" }, { value: "off", detail: "the built-in prompt" }]) : ok([]);
     case "web": return first ? ok([{ value: "test", detail: "run one search with the engine in use", more: true }]) : ok([]);

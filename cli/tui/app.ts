@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { join, resolve as resolvePath, sep } from "node:path";
 import { homedir } from "node:os";
 import { onRateLimitWait } from "../model.ts";
-import { applySandboxEngine, sandboxBackends, type CommandRisk, explainCommand, type OutsideRequest, STRATEGIES, setShell, shellFallbackNote, describeProjectPlugins, promptPlugin, loadPlugins, pluginFingerprint, runShell, type Plugin, type PluginCtx } from "../../src/index.ts";
+import { applySandboxEngine, sandboxBackends, type CommandRisk, explainCommand, type OutsideRequest, STRATEGIES, agenticPlugin, styleOptions, setShell, shellFallbackNote, describeProjectPlugins, promptPlugin, loadPlugins, pluginFingerprint, runShell, type Plugin, type PluginCtx } from "../../src/index.ts";
 import { type RequestRecord, pickFor, onAdapterWarning, quarantineReader, visionLikely, Budget, MemoryStore, Snapshots, Tracer, pruneTraces, readTraceLines, readRequests, traceRuns, replayRun, formatReplay, type Options, type TraceLine, type PausePoint, type PauseEdit, irreversibleReason, loadProfile, type Profile, sandboxKind, type Roles, createCodeAgent, Hooks, Permissions, projectConfigFingerprint, openaiEmbedder, riskOf, startLive, type Approve, type Event, type Guard, type Message, type Model, type PermMode, type Tool } from "../../src/index.ts";
 import { detectWindow } from "../models.ts";
 import { hubOptions, mcpEntries } from "../mcpconfig.ts";
@@ -414,7 +414,7 @@ export class App {
       cursor = { row: at + r.cursor.row, col: r.cursor.col };
       live.push(gray("─".repeat(w)));
     }
-    live.push(footer({ mode: this.mode, model: this.cfg.model, provider: this.cfg.provider, ctxPct: this.ctxPct, cost: this.cost, branch: this.branch, queued: this.queued.length, hint: this.overlay ? undefined : this.hint(), quiet: !!this.overlay, notice: this.notice && now < this.noticeUntil ? this.notice : undefined }, w));
+    live.push(footer({ mode: this.mode, style: this.cfg.style, model: this.cfg.model, provider: this.cfg.provider, ctxPct: this.ctxPct, cost: this.cost, branch: this.branch, queued: this.queued.length, hint: this.overlay ? undefined : this.hint(), quiet: !!this.overlay, notice: this.notice && now < this.noticeUntil ? this.notice : undefined }, w));
     this.screen.frame(this.out.splice(0), live, cursor);
   };
   schedule() { if (!this.renderT) this.renderT = setTimeout(this.render, 12); }
@@ -1164,9 +1164,10 @@ export class App {
     this.statusLines = this.plugins.flatMap((p) => { try { const s = p.status?.({ cwd: this.cwd, running: this.running }); return s ? [`${p.name}: ${String(s).slice(0, 60)}`] : []; } catch { return []; } });
     return this.statusLines;
   }
-  /** loaded plugins plus the loop strategy chosen with /strategy and the prompt chosen with /prompt */
+  /** loaded plugins plus the loop strategy chosen with /strategy, the agentic work style's note and report check (/style) and the prompt chosen with /prompt */
   activePlugins(): Plugin[] {
     const extra: Plugin[] = []; const s = this.cfg.strategy && STRATEGIES[this.cfg.strategy]; if (s) extra.push(s());
+    if (this.cfg.style === "agentic") extra.push(agenticPlugin());
     if (this.cfg.prompt) { try { extra.push(promptPlugin(this.cwd, this.cfg.prompt)); } catch (e) { this.note(`prompt ignored: ${(e as Error).message}`); this.cfg.prompt = undefined; } }
     else { const pid = this.profile?.profile.prompt; if (pid) { try { extra.push(promptPlugin(this.cwd, pid)); } catch (e) { this.note(`the model profile's prompt "${pid}" is ignored: ${(e as Error).message}`); } } }   // the model's own prompt, unless you chose one with /prompt
     const tier = this.model?.card?.tierFrom === "profile" ? this.model.card.tier : undefined;
@@ -1295,11 +1296,11 @@ export class App {
   }
   /** The harness profile for the current model (guards switched off, limits retuned): .amness/profile.json and ~/.amness/profile.json. */
   profile: { profile: Profile; sources: string[] } = { profile: {}, sources: [] };
-/** The loop's settings: the model profile's, then yours from /harness (guards you switch off are added to the profile's). */
+/** The loop's settings: the model profile's, then yours from /harness (guards you switch off are added to the profile's), then what the work style (/style) bundles. */
   harnessOptions() {
     const p = this.profileOptions(), v = harnessView(this.cfg, { off: p.off, maxSteps: p.maxSteps, stagnationTurns: p.stagnationTurns }), h = this.cfg.harness ?? {};
     const off = v.guards.filter((g) => !g.on).map((g) => g.name) as Guard[];
-    return { ...p, ...(off.length && { off }), maxSteps: v.maxSteps, stagnationTurns: v.stagnationTurns, ...(h.contextBudget && { contextBudget: h.contextBudget }), ...(h.governRewrites && { governRewrites: true }), ...(h.earlyHandoff && { earlyHandoff: true }), ...(h.finishGate && { finishGate: true }), ...(h.extend && { extend: h.extend }) };
+    return styleOptions(this.cfg.style, { ...p, ...(off.length && { off }), maxSteps: v.maxSteps, stagnationTurns: v.stagnationTurns, ...(h.contextBudget && { contextBudget: h.contextBudget }), ...(h.governRewrites && { governRewrites: true }), ...(h.earlyHandoff && { earlyHandoff: true }), ...(h.finishGate && { finishGate: true }), ...(h.extend && { extend: h.extend }) });   // the work style (/style) bundles some of these
   }
   private profileOptions(): { off?: Guard[]; stagnationTurns?: number; maxSteps?: number } {
     try { this.profile = loadProfile(this.cwd, this.cfg.model); } catch (e) { this.profile = { profile: {}, sources: [] }; this.note(`profile ignored: ${(e as Error).message}`); }

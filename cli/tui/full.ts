@@ -146,16 +146,18 @@ export class FullView {
     const logo = gradientText("✻ Amness", t.gradient), proj = BOLD(F(t.text, basename(app.cwd))), br = app.branch ? F(t.dim, "  ⎇ " + app.branch) : "";
     const left = " " + logo + F(t.border, "  │  ") + proj + br;
     const modelChip = chip(`${F(brand.color, brand.icon)} ${app.cfg.model}`, t.text, t.surface2), modeChip = chip(MODE_LABEL[mode] ?? mode, t.onAccent, modeCol, true), sideChip = chip(this.showSidebar ? "▥" : "▤", t.dim, t.surface2), infoChip = chip("≡ inspect", t.dim, t.surface2);
-    const right = infoChip + " " + modelChip + " " + modeChip + " " + sideChip + " ";
+    const styleChip = app.cfg.style === "agentic" ? chip("⇢ agentic", t.info, t.surface2) + " " : "";   // the work style (/style); the permission mode beside it stays your choice
+    const right = infoChip + " " + modelChip + " " + styleChip + modeChip + " " + sideChip + " ";
     const title = app.session.title ? F(t.faint, ITAL(clipWidth(app.session.title, Math.max(0, W - cellWidth(left) - cellWidth(right) - 6)))) : "";
     const mid = W - cellWidth(left) - cellWidth(right);
     c.ansi(0, 0, fit(left + (mid > 12 && title ? "  " + F(t.border, "·") + " " + title : ""), W - cellWidth(right), bg));
     c.ansi(W - cellWidth(right), 0, right);
     // clickable chips
-    const ilen = cellWidth(infoChip), rw = cellWidth(right) - ilen - 1, mx = W - rw, mlen = cellWidth(modelChip), dlen = cellWidth(modeChip), slen = cellWidth(sideChip);
+    const ilen = cellWidth(infoChip), rw = cellWidth(right) - ilen - 1, mx = W - rw, mlen = cellWidth(modelChip), dlen = cellWidth(modeChip), slen = cellWidth(sideChip), ylen = cellWidth(styleChip);
     this.regions.push({ x: mx - ilen - 1, y: 0, w: ilen, h: 1, kind: "inspect", click: () => void app.inspect() });
-    this.regions.push({ x: mx, y: 0, w: mlen, h: 1, kind: "model", click: () => void app.runCommand("/model") }, { x: mx + mlen + 1, y: 0, w: dlen, h: 1, kind: "mode", click: () => { app.cycleMode(); app.render(); } },
-      { x: mx + mlen + dlen + 2, y: 0, w: slen, h: 1, kind: "sidebar", click: () => { this.showSidebar = !this.showSidebar; this.invalidate(); } });
+    if (ylen) this.regions.push({ x: mx + mlen + 1, y: 0, w: ylen - 1, h: 1, kind: "style", click: () => void app.runCommand("/style") });
+    this.regions.push({ x: mx, y: 0, w: mlen, h: 1, kind: "model", click: () => void app.runCommand("/model") }, { x: mx + mlen + 1 + ylen, y: 0, w: dlen, h: 1, kind: "mode", click: () => { app.cycleMode(); app.render(); } },
+      { x: mx + mlen + ylen + dlen + 2, y: 0, w: slen, h: 1, kind: "sidebar", click: () => { this.showSidebar = !this.showSidebar; this.invalidate(); } });
   }
 
   // ------------------------------------------------------------------ transcript
@@ -360,6 +362,7 @@ export class FullView {
     const label = ` ${MODE_LABEL[mode] ?? mode} `;
     c.text(x + 2, y, label, { fg: t.onAccent, bg: col, attr: A.bold });
     this.regions.push({ x: x + 2, y, w: label.length, h: 1, kind: "mode", click: () => { app.cycleMode(); app.render(); } });
+    if (app.cfg.style === "agentic") c.text(x + 3 + label.length, y, " agentic ", { fg: t.info, bg: t.surface, attr: A.bold });
     const paused = !!app.pauses.waiting && !!app.advanced?.live;
     const hint = paused ? (app.editor.empty ? " enter continues · ctrl+x inspector " : " enter queues your message ") : app.running ? " enter queues · esc interrupts " : app.vimNormal ? " NORMAL · i insert · enter send " : app.cfg.vim ? " INSERT · esc normal " : " ⇧⇥ mode  ⌥↵ newline ";
     c.text(x + w - cellWidth(hint) - 2, y, hint, { fg: t.faint, bg: t.surface });

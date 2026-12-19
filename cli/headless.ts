@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 const VERSION: string = (() => { for (const rel of ["../package.json", "../../package.json"]) { try { return JSON.parse(readFileSync(new URL(rel, import.meta.url), "utf8")).version; } catch { /* the built copy sits one folder deeper */ } } return "0.0.0"; })();
 import { join, resolve } from "node:path";
 import { cachedModel } from "../src/respcache.ts";
-import { promptPlugin, harnessCard, quarantineReader, Budget, Tracer, Hooks, Permissions, projectConfigFingerprint, createCodeAgent, startLive, setShell, loadPlugins, importPlugins, loadProfile, GUARD_NAMES, applySandboxEngine, modelJudge, rolloutSummary, withEarlier, type Guard, type Profile, readImage, visionLikely, bestOfN, parallelParts, isRepo, type Approve, type Event } from "../src/index.ts";
+import { promptPlugin, agenticPlugin, isStyle, styleOptions, harnessCard, quarantineReader, Budget, Tracer, Hooks, Permissions, projectConfigFingerprint, createCodeAgent, startLive, setShell, loadPlugins, importPlugins, loadProfile, GUARD_NAMES, applySandboxEngine, modelJudge, rolloutSummary, withEarlier, type Guard, type Profile, readImage, visionLikely, bestOfN, parallelParts, isRepo, type Approve, type Event } from "../src/index.ts";
 import { McpHub } from "../src/mcp.ts";
 import { cliEntries, hubOptions, mcpEntries } from "./mcpconfig.ts";
 import { PROVIDERS, keyFor, loadConfig, ready, searchFor, useServer, webLabel, windowFor, type ProviderId } from "./config.ts";
@@ -64,14 +64,16 @@ export const HELP = `usage: amness run [flags] "task"
                        from a note, or moves up a model when trouble adds up, and back down after a clean stretch
   --fallback <ref>     answer from this model when the main one is overloaded or unreachable      --router   route exploration steps to --cheap-model when it pays off
   --extend             at the step limit, one extension of half the limit while the run still makes measurable progress (not measured yet)
-  --extend-by <n>      the same, with n more steps (implies --extend); compare with: amness eval --variants steps:30,steps:20+10
+  --extend-by <n>      the same, with n more steps (implies --extend)
+  --style <interactive|agentic>  work style (default from config "style", else interactive). agentic: the model decides instead of asking and ends with a report
+                       (changed, checked, assumptions, left), step extension and early handoff on, finish checks on
   --max-steps <n>      most model turns (default 40)        --context-window <tokens>   the model's window (8192 for a small local model); default: learned from the provider
   -                    as the task: read it from standard input (useful on Windows, where quoting a long task is painful)
 exit code: 0 finished, 1 not finished, 2 usage/config error`;
 
 /** The options of `amness run` (keep in step with HELP). Anything else in the arguments is the task. */
 export const VALUE_FLAGS = new Set(["--cwd", "--mcp-config", "--verify", "--check", "--bundle", "--export", "--trace", "--sandbox", "--sandbox-engine", "--provider", "--model", "--base-url", "--effort", "--api", "--best-of", "--parts", "--image", "--max-tokens",
-  "--server", "--add-dir", "--max-steps", "--context-window", "--max-time", "--off", "--plugin", "--tool-choice", "--thinking-budget", "--request", "--local-weight", "--explore-model", "--compact-model", "--review-model", "--cheap-model", "--approve-model", "--quarantine-model", "--advisor-model", "--fallback", "--ladder", "--ladder-start", "--extend-by"]);   // --live takes an optional port: it is read on its own, before the task
+  "--server", "--add-dir", "--max-steps", "--context-window", "--max-time", "--off", "--plugin", "--tool-choice", "--thinking-budget", "--request", "--local-weight", "--explore-model", "--compact-model", "--review-model", "--cheap-model", "--approve-model", "--quarantine-model", "--advisor-model", "--fallback", "--ladder", "--ladder-start", "--extend-by", "--style"]);   // --live takes an optional port: it is read on its own, before the task
 export const BOOL_FLAGS = new Set(["--trust-project", "--strict-mcp-config", "--no-mcp", "--trust-hooks", "--review", "--approval-reviewer", "--finish-gate", "--yes", "--json", "--no-memory", "--plans", "--cache", "--best-of-all", "--quarantine", "--keep-thinking", "--router", "--subagents", "--explore-ranges", "--stable-tools", "--early-handoff", "--background", "--here", "--no-web", "--extend"]);
 
 export async function runHeadless(argv: string[]): Promise<number> {
@@ -184,19 +186,24 @@ export async function runHeadless(argv: string[]): Promise<number> {
   const subagents = bool("--subagents") || !!wired.roles.explore;
   const usage = { prompt: 0, completion: 0, cached: 0, requests: 0 };              // every model request, subagents included, for the result line (benchmarks read it)
   const contextWindow = Number(val("--context-window")) || windowFor(cfg) || await detectWindow({ provider: cfg.provider, baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, model: cfg.model });
-  const extendBy = Number(val("--extend-by")) || 0, extend = extendBy > 0 ? Math.floor(extendBy) : bool("--extend") || undefined;
+  const extendBy = Number(val("--extend-by")) || 0, style = val("--style") ?? cfg.style ?? "interactive";
+  if (!isStyle(style)) { console.error(`--style must be interactive or agentic, not ${style}`); return 2; }
+  // The work style bundles settings that exist anyway (src/styles.ts): agentic adds the step extension, early handoff, the finish checks and its note and report check.
+  const styled = styleOptions(style, { off, extend: extendBy > 0 ? Math.floor(extendBy) : bool("--extend") || undefined, earlyHandoff: bool("--early-handoff") || cfg.harness?.earlyHandoff || undefined }), extend = styled.extend, earlyHandoff = styled.earlyHandoff;
+  off.splice(0, off.length, ...(styled.off ?? []));
+  if (style === "agentic") loadedPlugins.plugins.push(agenticPlugin());
   const maxSteps = Number(val("--max-steps")) || prof.maxSteps || undefined, sandbox = (val("--sandbox") as "off" | "workspace" | "strict" | undefined) ?? cfg.sandbox;
   // The settings in effect, as the first line of --json: an evaluation records what it really ran (version, guards, limits), not only what it asked for.
   if (json) console.log(JSON.stringify({ kind: "config", version: VERSION, provider: cfg.provider, model: cfg.model, baseUrl: cfg.baseUrl ?? null, effort: cfg.effort ?? null, contextWindow: contextWindow ?? null,
-    maxSteps: maxSteps ?? 40, extend: extend ?? null, maxTime: maxTime || null, guardsOff: off, guardsOn: GUARD_NAMES.filter((g) => !off.includes(g)), toolChoice: toolChoice ?? "auto", thinkingBudget: thinkingBudget ?? null, keepThinking: !!keepThinking, request: request ?? null,
+    maxSteps: maxSteps ?? 40, extend: extend ?? null, style, maxTime: maxTime || null, guardsOff: off, guardsOn: GUARD_NAMES.filter((g) => !off.includes(g)), toolChoice: toolChoice ?? "auto", thinkingBudget: thinkingBudget ?? null, keepThinking: !!keepThinking, request: request ?? null,
     profile: { sources: profSources, stagnationTurns: prof.stagnationTurns ?? null, contextBudget: prof.contextBudget ?? null }, sandbox: sandbox ?? null, plugins: loadedPlugins.plugins.map((p) => p.name ?? "plugin"),
     roles: wired.labels, tier: wired.model.card?.tier ?? null, router: !!cfg.router, subagents, verify: verify ?? null, memory: !noMemory, quarantine: !!(bool("--quarantine") || cfg.quarantine),
     harnessCard: harnessCard({ version: VERSION, model: { provider: cfg.server ? `server:${cfg.server}` : cfg.provider, id: cfg.model, tier: wired.model.card?.tier, window: contextWindow ?? null, profileSources: profSources }, roles: wired.labels, router: !!cfg.router, fallback: wired.labels.fallback,
-      maxSteps: maxSteps ?? 40, extend, maxTime: maxTime || null, maxTokens, off, toolChoice: toolChoice ?? "auto", textToolCalls: !!wired.model.card?.caps?.textToolCalls, thinkingBudget: thinkingBudget ?? null, keepThinking: !!keepThinking, subagents, plugins: loadedPlugins.plugins.map((p) => p.name ?? "plugin"),
-      sandbox: sandbox ?? null, sandboxEngine: cfg.sandboxEngine ?? null, quarantine: !!(bool("--quarantine") || cfg.quarantine), verify: verify ?? null, review: bool("--review"), approvalReviewer: bool("--approval-reviewer"), earlyHandoff: bool("--early-handoff") || !!cfg.harness?.earlyHandoff, finishGate: bool("--finish-gate") || !!cfg.harness?.finishGate, trace: !!tracer, memory: !noMemory, web: bool("--no-web") ? null : webLabel(cfg) }) }));
+      maxSteps: maxSteps ?? 40, extend, style, maxTime: maxTime || null, maxTokens, off, toolChoice: toolChoice ?? "auto", textToolCalls: !!wired.model.card?.caps?.textToolCalls, thinkingBudget: thinkingBudget ?? null, keepThinking: !!keepThinking, subagents, plugins: loadedPlugins.plugins.map((p) => p.name ?? "plugin"),
+      sandbox: sandbox ?? null, sandboxEngine: cfg.sandboxEngine ?? null, quarantine: !!(bool("--quarantine") || cfg.quarantine), verify: verify ?? null, review: bool("--review"), approvalReviewer: bool("--approval-reviewer"), earlyHandoff: !!earlyHandoff, finishGate: bool("--finish-gate") || !!cfg.harness?.finishGate, trace: !!tracer, memory: !noMemory, web: bool("--no-web") ? null : webLabel(cfg) }) }));
   const agent = createCodeAgent({
     web: bool("--no-web") ? false : searchFor(cfg),
-    advisor: nativeAdvisor(cfg) ? "native" : wired.advisor, ladder: wired.ladder, subagents, exploreRanges: bool("--explore-ranges") || cfg.exploreRanges || undefined, stableTools: bool("--stable-tools") || cfg.stableTools || undefined, earlyHandoff: bool("--early-handoff") || cfg.harness?.earlyHandoff || undefined, finishGate: bool("--finish-gate") || cfg.harness?.finishGate || undefined,
+    advisor: nativeAdvisor(cfg) ? "native" : wired.advisor, ladder: wired.ladder, subagents, exploreRanges: bool("--explore-ranges") || cfg.exploreRanges || undefined, stableTools: bool("--stable-tools") || cfg.stableTools || undefined, earlyHandoff, finishGate: bool("--finish-gate") || cfg.harness?.finishGate || undefined,
     dirs: addDirs.length ? () => addDirs : undefined,
     plans: bool("--plans") || cfg.plans || undefined,
     contextWindow,
