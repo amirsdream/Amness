@@ -156,3 +156,64 @@ test("a long chat of plain answers hands off at the start of a turn and keeps th
   assert.equal(r.messages[r.messages.length - 2].content, "NEW QUESTION: what is 2+2?", "the question survives the handoff unchanged");
   assert.ok(r.messages.length < 10);
 });
+
+// Early handoff (`earlyHandoff`): a server with a 4k window and small reads (under the 200-character floor, so shrinking finds nothing and the context grows step by step).
+// A request for the note made in the background carries an abort signal; the blocking one does not.
+const USABLE_4K = 4096 - Math.round(4096 * 0.15);
+function earlyServer(o: { bgFails?: boolean; hold?: number } = {}) {
+  const log = { handoffs: [] as { bg: boolean; frac: number; at: number }[], during: 0, sent: [] as Message[][] };
+  let n = 0, rolled = -1, release: (() => void) | undefined;
+  const model: Model = async (msgs, specs, opts) => {
+    if (msgs.at(-1)?.content?.startsWith("Your context is about to be reset")) {
+      log.handoffs.push({ bg: !!opts?.signal, frac: estimateTokens(msgs.slice(0, -1), specs) / USABLE_4K, at: n });
+      if (opts?.signal && o.bgFails) throw new Error("server busy");
+      const note = `NOTE ${log.handoffs.length}: read files 1..${n}`;
+      return opts?.signal && o.hold ? new Promise<Message>((r) => { release = () => { release = undefined; r({ role: "assistant", content: note }); }; }) : { role: "assistant", content: note };
+    }
+    log.sent.push(msgs.map((m) => ({ ...m })));
+    if (release && ++log.during >= o.hold!) release();
+    if (rolled < 0 && /## Handoff from your earlier context/.test(msgs[1]?.content ?? "")) rolled = n;
+    if (rolled >= 0 && n >= rolled + 2) return { role: "assistant", content: null, tool_calls: [{ id: "f", function: { name: "finish", arguments: '{"summary":"done"}' } }] };
+    n++; return { role: "assistant", content: null, tool_calls: [{ id: `c${n}`, function: { name: "read", arguments: JSON.stringify({ path: `p${n}` }) } }] };
+  };
+  return { model, log };
+}
+const pairsValid = (msgs: Message[]) => {
+  const open = new Set<string>();
+  for (const m of msgs) { if (m.role === "tool") { if (!open.has(m.tool_call_id!)) return false; open.delete(m.tool_call_id!); } else { if (open.size) return false; for (const c of m.tool_calls ?? []) open.add(c.id); } }
+  return open.size === 0 || msgs.at(-1)?.role === "assistant";
+};
+const firstAfterHandoff = (sent: Message[][]) => sent.find((m) => /## Handoff from your earlier context/.test(m[1]?.content ?? ""))!;
+
+test("early handoff: the note is asked for once at about 70%, the loop does not wait for it, and at 90% the history is the note plus every newer message word for word", async () => {
+  const s = earlyServer({ hold: 3 }), events: Event[] = [];
+  const r = await createHarness({ model: s.model, tools: [tiny], system: "s", maxSteps: 200, stagnationTurns: 0, contextWindow: 4096, earlyHandoff: true, onEvent: (e) => events.push(e) }).run("TASK: read every file");
+  assert.equal(r.finished, true);
+  assert.equal(s.log.handoffs.length, 1, "one note for one handoff"); assert.equal(s.log.handoffs[0].bg, true, "written in the background");
+  assert.ok(s.log.handoffs[0].frac > 0.7 && s.log.handoffs[0].frac < 0.8, `asked at ${s.log.handoffs[0].frac}`);
+  assert.ok(s.log.during >= 3, "the loop kept calling the model while the note was being written");
+  const roll = events.find((e) => e.kind === "rollover") as Extract<Event, { kind: "rollover" }>;
+  assert.ok(roll?.early && /prepared early/.test(roll.detail));
+  const after = firstAfterHandoff(s.log.sent), at = s.log.handoffs[0].at;
+  assert.equal(after[0].role, "system"); assert.match(after[1].content!, /^TASK: read every file[\s\S]*NOTE 1: read files 1\.\./);
+  assert.equal(after[2].role, "assistant"); assert.equal(after[2].tool_calls![0].id, `c${at + 1}`, "the first message kept is the reply after the copy was made");
+  assert.ok(after.length > 4, "newer messages kept"); assert.ok(pairsValid(after.slice(2)), "every tool result follows its call");
+  for (const m of after.slice(2)) if (m.role === "tool") assert.match(m.content!, /^p\d+: x+$/, "kept word for word");
+});
+
+test("early handoff: when the background note fails, the handoff runs the old blocking way", async () => {
+  const s = earlyServer({ bgFails: true }), events: Event[] = [];
+  const r = await createHarness({ model: s.model, tools: [tiny], system: "s", maxSteps: 200, stagnationTurns: 0, contextWindow: 4096, earlyHandoff: true, onEvent: (e) => events.push(e) }).run("TASK: read every file");
+  assert.equal(r.finished, true);
+  assert.deepEqual(s.log.handoffs.map((h) => h.bg), [true, false], "a background try, then the blocking note");
+  const roll = events.find((e) => e.kind === "rollover") as Extract<Event, { kind: "rollover" }>;
+  assert.ok(roll && !roll.early); assert.equal(firstAfterHandoff(s.log.sent).length, 2, "the blocking handoff keeps only the note");
+});
+
+test("early handoff off (the default): the same requests as before, and no note is written in the background", async () => {
+  const a = earlyServer(), b = earlyServer();
+  await createHarness({ model: a.model, tools: [tiny], system: "s", maxSteps: 200, stagnationTurns: 0, contextWindow: 4096 }).run("TASK: read every file");
+  await createHarness({ model: b.model, tools: [tiny], system: "s", maxSteps: 200, stagnationTurns: 0, contextWindow: 4096, earlyHandoff: false }).run("TASK: read every file");
+  assert.ok(a.log.handoffs.length >= 1 && a.log.handoffs.every((h) => !h.bg));
+  assert.deepEqual(a.log.sent, b.log.sent); assert.deepEqual(a.log.handoffs, b.log.handoffs);
+});

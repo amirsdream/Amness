@@ -70,7 +70,7 @@ Settings come from the same shared schema as `/settings` in the terminal. Projec
 | **Chat** | Default permission mode for new windows, Enter vs. `⌘/Ctrl+Enter` to send, auto-fold finished turns, auto-expand current step, notifications | `/notify` (rest are window-only) |
 | **Model** | Cloud providers & saved servers, keys (**Manage…**), model, reasoning effort, fallback, per-role models, `toolChoice`, thinking budget, `keepThinking`, extra request JSON, OpenAI server compaction, router, wire API | `/provider`, `/connect`, `/model`, `/effort`, `/models`, `/set toolChoice`, `/set compactAt`, `/router`, `/api` |
 | **Context & limits** | Token budget per turn, context window, max concurrent requests, Claude `taskBudget` | `/budget`, `/set contextWindow`, `/set maxConcurrent`, `/set taskBudget` |
-| **Harness** | Individual guard toggles, `maxSteps`, `stagnationTurns`, `contextBudget`, `governRewrites`, reset defaults | `/harness` |
+| **Harness** | Individual guard toggles, `maxSteps`, `stagnationTurns`, `contextBudget`, `governRewrites`, `earlyHandoff`, reset defaults | `/harness` |
 | **Safety & quality** | OS sandbox, `verify` command, post-edit `check`, LSP diagnostics, independent reviewer, approval reviewer, permission rules | `/sandbox`, `/verify`, `/check`, `/lsp`, `/reviewer`, `/approver`, `/permissions` |
 | **Folders & trust** | Allowed folders outside the repo, trusted directories, reset project hook/plugin trust | `/dirs`, `/set trusted remove:<path>`, `/trust` |
 | **Search & memory** | Web search engine, SearXNG server, Tavily, Brave and Exa keys, semantic embeddings toggle, browse/manage memory notes | `/set webSearch`, `/set searxngUrl`, `/set tavilyKey`, `/set braveKey`, `/set exaKey`, `/memory embeddings`, `/memory` |

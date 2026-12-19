@@ -29,6 +29,6 @@ export function harnessView(cfg: Pick<Config, "harness">, profile: { off?: strin
   return {
     guards: GUARDS.map((g) => ({ ...g, on: !off.has(g.name), byProfile: (profile.off ?? []).includes(g.name) })),
     maxSteps: h.maxSteps ?? profile.maxSteps ?? HARNESS_DEFAULTS.maxSteps, stagnationTurns: h.stagnationTurns ?? profile.stagnationTurns ?? HARNESS_DEFAULTS.stagnationTurns,
-    contextBudget: h.contextBudget ?? HARNESS_DEFAULTS.contextBudget, governRewrites: !!h.governRewrites,
+    contextBudget: h.contextBudget ?? HARNESS_DEFAULTS.contextBudget, governRewrites: !!h.governRewrites, earlyHandoff: !!h.earlyHandoff,
   };
 }

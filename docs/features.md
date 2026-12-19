@@ -43,6 +43,7 @@ Context and cost
 - [Editing](#editing)
 - [Send each file line once](#send-each-file-line-once)
 - [Rewrite old messages only when it pays (library, opt-in)](#rewrite-old-messages-only-when-it-pays-library-opt-in)
+- [Early handoff (opt-in)](#early-handoff-opt-in)
 - [Language-server diagnostics (opt-in)](#language-server-diagnostics-opt-in)
 - [Background processes](#background-processes)
 - [Image input](#image-input)
@@ -827,6 +828,36 @@ Re-read the files if they may differ from what you assumed.
 - Not available as a chat setting.
 
 **Related pages.** [Replay](#replay-test-harness-changes-offline), [Library](library.md).
+
+## Early handoff (opt-in)
+
+**What it is.** When a long run fills the context window, Amness works in two steps. At 80% full it shortens old tool output. At 90% full it asks the model for a handoff note and continues from that note in a fresh context. Writing the note is an extra model call, and the run waits for it. With early handoff, Amness starts writing the note in the background at 70% full, and the run goes on. At 90% the note is usually ready, so there is no wait.
+
+The idea comes from recent work on starting compaction before the context is full (Microsoft's CompactionBench preprint, and arXiv 2605.23296).
+
+**How the new context is built.** The note covers the history up to the moment it was started. Every message after that moment is kept word for word after the note, so nothing new is lost. A tool result always stays with the call that made it.
+
+**When it falls back to the normal handoff.**
+
+- The background call failed: Amness writes the note the normal way and waits for it.
+- The note is not ready at 90%: Amness waits for it.
+- The messages since the note started are too big to keep (the new context would be over 70% full): Amness writes a new note the normal way.
+- Shortening old output brought the context back under 70%: the note is not needed. Amness drops it and starts a new one the next time the context passes 70%.
+
+**How to use it.**
+
+- Terminal and desktop: `/harness early on` (or the Harness list in `/harness`, or Settings).
+- `amness run --early-handoff`.
+- Library: `createCodeAgent({ model, cwd, earlyHandoff: true })`, or `createHarness({ ..., earlyHandoff: true })`.
+
+**Limits and common problems.**
+
+- It only works when the context window is known (`contextWindow`, or a model with a known window). The fixed `rollover` setting without a window does not use it.
+- The background note is a real model call. It counts against your budget like a normal handoff. A note that is dropped still costs what it used.
+- When the note was written early, the `rollover` event says "prepared early".
+- Status: opt-in. Covered by automated tests. Not measured.
+
+**Related pages.** [Budgets](budgets.md), [Library](library.md).
 
 ## Language-server diagnostics (opt-in)
 
