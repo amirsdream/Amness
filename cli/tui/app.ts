@@ -565,6 +565,8 @@ export class App {
   setMode(m: PermMode) {
     if (m === this.mode) return;
     this.mode = m;
+    if (this.pendingApproval && this.modeAllows(this.pendingApproval.name, this.pendingApproval.floor)) { const p = this.pendingApproval; this.pendingApproval = undefined; p.yes(); }   // the question on screen is answered by the new mode
+
     this.modeNotice = m === "plan" ? "[mode: plan mode is ON. You are read-only. Investigate, then present your plan with exit_plan_mode.]" : this.mode === "yolo" ? "" : `[mode: permission mode is now "${m}"; plan mode is off.]`;
     if (m === "default") this.note("default mode: asks before edits and commands");
     else if (m === "yolo" && (this.cfg.sandbox ?? "off") === "off" && sandboxKind()) this.note("tip: /sandbox workspace makes yolo much safer (commands cannot write outside the project)");
@@ -896,8 +898,16 @@ export class App {
     if (/\bgit\s+clean\b[^;&|]*\s-\w*x|\brm\b/.test(cmd)) return { can: "partly", text: "/undo can put back files git sees, not ignored ones (build output, caches, .env)" };
     return { can: "yes", text: "/undo can put the project's files back" };
   }
+  /** The approval question on screen now, so a mode switch can answer it (switching to yolo while a question waits must not leave the run stuck). */
+  private pendingApproval: { name: string; floor?: boolean; yes: () => void } | undefined;
+  /** Whether the current mode lets this call through without asking. The safety floor and the plan question always ask. */
+  private modeAllows(name: string, floor?: boolean): boolean {
+    if (floor || name === "exit_plan_mode" || name === "ask_user") return false;
+    return this.mode === "yolo" || (this.mode === "acceptEdits" && (name === "write_file" || name === "edit_file" || name === "apply_patch"));
+  }
   approve: Approve = async (req) => {
     const { name, args, preview, reason } = req, w = this.width;
+    if (this.modeAllows(name, req.floor)) return true;   // the mode changed while this call waited for an earlier question
     if (!req.floor && name === "sh" && this.shAllowed(String(args.cmd))) return true;
     if (!req.floor && this.toolRules.has(name)) return true;
     let title = "Permission", body: string[] = [], question = "Allow this?", options: { label: string; hint?: string }[];
@@ -922,12 +932,15 @@ export class App {
       title = name; detail = { kind: "text", text: `${reason ?? "requires approval"}\n${JSON.stringify(args)}` }; body = [reason ?? "requires approval", ...(preview ? ["", preview] : []), "", dim(one(JSON.stringify(args), w - 8))];
       options = [{ label: "Yes" }, { label: `Yes, and don't ask again for ${bold(name)}`, hint: "this session" }, { label: "No, and tell Amness what to do instead", hint: "esc" }];
     }
+    const declineIdx = options.length - 1, yoloIdx = !req.floor && name !== "exit_plan_mode" ? options.length : -1;   // yolo goes last, so every other answer keeps its number key (3 must never come to mean yolo)
+    if (yoloIdx >= 0) options.push({ label: "Yes, and stop asking: yolo mode", hint: "/mode default switches back" });
     this.ensureTimer(); this.notifyAway("Amness needs your approval", `${title}: ${question}`);
-    const idx = await new Promise<number | undefined>((res) => { this.overlay = new ChoiceOverlay(title, body, question, options, res, paint, detail); this.render(); });
-    this.overlay = null; this.render();
+    const idx = await new Promise<number | undefined>((res) => { this.pendingApproval = { name, floor: req.floor, yes: () => res(0) }; this.overlay = new ChoiceOverlay(title, body, question, options, res, paint, detail); this.render(); });
+    this.pendingApproval = undefined; this.overlay = null; this.render();
+    if (idx !== undefined && idx === yoloIdx) { this.setMode("yolo"); return true; }
     if (idx === undefined && name === "exit_plan_mode") { this.interrupt(); return "the user stopped here: they did not approve the plan and want no more steps now"; }   // closing the plan question means stop, not "keep planning" (that is option 4)
     if (idx === undefined) return "the user declined this action; take a different approach or ask what they want";
-    const last = idx === options.length - 1;
+    const last = idx === declineIdx;
     if (last) { const note = await this.askText("What should Amness do instead?"); return note || "the user declined this action"; }
     if (name === "exit_plan_mode" && idx === 2) {                                  // edit the plan first; the tool tells the agent to follow your version
       const plan = String(args.plan ?? preview ?? ""), edited = await this.editLongText("Edit the plan", plan, "Change, reorder, add or delete steps. Amness follows your version.");

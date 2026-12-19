@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Yolo works in the middle of a run** (terminal and desktop). Switching to yolo while an approval question was open left the run stuck on that question, and calls already waiting still asked. Now the switch answers the open question, waiting calls go through, and every approval question offers "Yes, and stop asking: yolo mode" (in the terminal, keys go to the question while it is open, so this is how you switch there). Switching to acceptEdits answers an open edit question the same way. The safety floor still asks in yolo, and so does the plan question.
+
 ## 0.14.0 (2026-12-19)
 
 - **Web search in every chat, on by default** (terminal, desktop, `amness run`, `amness acp`). `web_search` and `fetch_url` were only in the research agent. Choose the engine with `/set webSearch` (auto, tavily, brave, exa, duckduckgo); Brave and Exa are new, next to Tavily and keyless DuckDuckGo. A keyed engine that fails falls back to DuckDuckGo for that search. When DuckDuckGo blocks automated searches, the tool now says so instead of "no results", which made the model retry. Turn either tool off in `/tools`; `amness run --no-web` leaves them out, and `amness eval` never offers them.

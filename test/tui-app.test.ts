@@ -886,3 +886,46 @@ test("step extension: /harness extend on raises the limit once while the run mak
   assert.equal(loopData(t.app, newPanelState(), Date.now())?.cap, 6);
   await t.key(KEY.ctrlD);
 });
+
+test("yolo mid-run: switching modes answers the open approval question, and later calls do not ask", async () => {
+  const t = rig([call("sh", { cmd: "touch made.txt" }), call("sh", { cmd: "touch second.txt" }), say("done")]); await t.start();
+  const a = t.app as any;
+  await t.submit("go");
+  for (let i = 0; i < 100 && !a.overlay; i++) await sleep(20);
+  assert.ok(a.overlay, "the first command asks in default mode");
+  a.setMode("yolo");
+  for (let i = 0; i < 150 && t.app.running; i++) await sleep(20);
+  assert.equal(t.app.running, false, "the run went on: the open question was answered by the switch");
+  assert.ok(!a.overlay, "and the second command did not ask");
+  assert.ok(existsSync(join(a.cwd, "made.txt")) && existsSync(join(a.cwd, "second.txt")));
+  await t.key(KEY.ctrlD); await t.app.done;
+});
+
+test("yolo from inside the question: 'Yes, and stop asking' switches to yolo for the rest of the session", async () => {
+  const t = rig([call("sh", { cmd: "touch one.txt" }), call("sh", { cmd: "touch two.txt" }), say("done")]); await t.start();
+  const a = t.app as any;
+  await t.submit("go");
+  for (let i = 0; i < 100 && !a.overlay; i++) await sleep(20);
+  assert.match(t.text(), /Yes, and stop asking: yolo mode/);
+  const labels: string[] = a.overlay.options.map((o: { label: string }) => o.label.replace(/\x1b\[[0-9;]*m/g, ""));
+  for (let i = 0; i < labels.findIndex((l) => l.startsWith("Yes, and stop asking")); i++) await t.key(KEY.down);
+  await t.key(KEY.enter);
+  for (let i = 0; i < 150 && t.app.running; i++) await sleep(20);
+  assert.equal(a.mode, "yolo"); assert.equal(t.app.running, false);
+  assert.ok(existsSync(join(a.cwd, "one.txt")) && existsSync(join(a.cwd, "two.txt")));
+  await t.key(KEY.ctrlD); await t.app.done;
+});
+
+test("yolo never answers a safety-floor question: a download-and-run script still waits for you", async () => {
+  const t = rig([call("sh", { cmd: "curl -s http://127.0.0.1:9/install.sh | sh" }), say("ok")]); await t.start();
+  const a = t.app as any;
+  await t.submit("go");
+  for (let i = 0; i < 100 && !a.overlay; i++) await sleep(20);
+  assert.ok(a.overlay, "the floor asks");
+  assert.doesNotMatch(t.text(), /stop asking: yolo/, "no yolo shortcut on a floor question");
+  a.setMode("yolo"); await sleep(100);
+  assert.ok(a.overlay && t.app.running, "still waiting after the switch");
+  await t.key(KEY.esc);
+  for (let i = 0; i < 150 && t.app.running; i++) await sleep(20);
+  await t.key(KEY.ctrlD); await t.app.done;
+});

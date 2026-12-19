@@ -62,6 +62,22 @@ test("desktop: the window shows the terminal app's own App: a message streams ba
   } finally { await d.close(); }
 });
 
+test("desktop: switching to yolo while an approval is open answers it; the question also offers 'Yes, and stop asking'", async () => {
+  const d = await boot([call("read_file", { path: "a.txt" }), call("edit_file", { path: "a.txt", old: "two", new: "2" }), call("edit_file", { path: "a.txt", old: "one", new: "1" }), say("Changed it.")]);
+  try {
+    await d.api("/api/send", { text: "change both" });
+    assert.ok(await d.until(() => d.events.some((e) => e.type === "dialog")));
+    const dlg = d.events.find((e) => e.type === "dialog").dialog;
+    assert.ok(dlg.options.some((o: any) => /Yes, and stop asking: yolo mode/.test(o.label)), JSON.stringify(dlg.options));
+    await d.api("/api/mode", { mode: "yolo" });
+    const n0 = d.events.length;
+    assert.ok(await d.until(() => readFileSync(join(d.dir, "a.txt"), "utf8") === "1\n2\n" && d.events.slice(n0).some((e) => e.type === "state" && !e.state.running)), "both edits applied and the run finished, without another question");
+    assert.ok(d.events.some((e) => e.type === "dialogClose" && e.id === dlg.id));
+    assert.equal(d.events.filter((e) => e.type === "dialog").length, 1);
+    assert.equal(readFileSync(join(d.dir, "a.txt"), "utf8"), "1\n2\n");
+  } finally { await d.close(); }
+});
+
 test("desktop: every terminal command works, its output arrives in colour, and completion is the terminal's own", async () => {
   const d = await boot([]);
   try {
@@ -123,7 +139,7 @@ test("desktop: a picker dialog (/model) is answered with an item; declining an a
     assert.ok(await d.until(() => d.events.some((e) => e.type === "dialog" && e.dialog.kind === "choice")));
     const ask = d.events.filter((e) => e.type === "dialog" && e.dialog.kind === "choice").at(-1).dialog;
     assert.equal(ask.detail?.kind ?? "command", "command");
-    await d.api("/api/dialog", { id: ask.id, value: ask.options.length - 1 });           // "No, and tell Amness what to do instead"
+    await d.api("/api/dialog", { id: ask.id, value: ask.options.findIndex((o: any) => /^No, and tell/.test(o.label)) });   // "No, and tell Amness what to do instead" (yolo comes after it)
     assert.ok(await d.until(() => d.events.some((e) => e.type === "dialog" && e.dialog.kind === "input")));
     const why = d.events.find((e) => e.type === "dialog" && e.dialog.kind === "input").dialog;
     await d.api("/api/dialog", { id: why.id, value: "keep the build folder" });
