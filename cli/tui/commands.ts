@@ -328,7 +328,7 @@ export function buildCommands(): Cmd[] {
       if (!["auto", "responses", "chat"].includes(m)) return void a.say(`unknown mode "${m}"`, red);
       a.cfg.api = m as "auto"; a.saveConfig(); a.buildAgent(); a.say(`api → ${cyan(m)}`, dim);
     } },
-    { name: "mode", help: "permissions: default · acceptEdits · plan · yolo", args: "[mode]", run: async (a, arg) => {
+    { name: "mode", help: "permissions: default · acceptEdits · plan · yolo", args: "[mode]", live: true, run: async (a, arg) => {
       const m = arg || (await a.pick("Permission mode", [
         { label: "default", value: "default", hint: "ask before edits and non-trivial commands" }, { label: "acceptEdits", value: "acceptEdits", hint: "edits are automatic, commands still ask" },
         { label: "plan", value: "plan", hint: "read-only: investigate and propose a plan" }, { label: "yolo", value: "yolo", hint: "never ask (dangerous)" }]));

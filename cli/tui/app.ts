@@ -65,7 +65,7 @@ export type AppOptions = {
 export type RemoteHooks = { changed(): void; toast(level: "info" | "ok" | "warn" | "error", text: string): void; copy?(text: string): void };
 const SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
 const GLYPHS = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];            // the status line "breathes"
-const MODES: PermMode[] = ["default", "acceptEdits", "plan"];
+const MODES: PermMode[] = ["default", "acceptEdits", "plan", "yolo"];
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "note";
 const one = (s: string, n: number) => { const l = s.replace(/\s+/g, " ").trim(); return cellWidth(l) > n ? clipWidth(l, n - 1) + "…" : l; };
 

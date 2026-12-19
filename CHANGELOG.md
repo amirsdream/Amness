@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Yolo from the keyboard during a run** (terminal). `/mode yolo` was refused while the model was working ("finish or interrupt before running commands"), and shift+tab never reached yolo. Now `/mode` works during a run, and shift+tab cycles ask, auto-edit, plan, yolo. The safety floor still asks in yolo.
+
 ## 0.15.0 (2026-12-19)
 
 - **Yolo works in the middle of a run** (terminal and desktop). Switching to yolo while an approval question was open left the run stuck on that question, and calls already waiting still asked. Now the switch answers the open question, waiting calls go through, and every approval question offers "Yes, and stop asking: yolo mode" as its last answer, so the number keys of the other answers do not change (in the terminal, keys go to the question while it is open, so this is how you switch there). Switching to acceptEdits answers an open edit question the same way. The safety floor still asks in yolo, and so does the plan question.

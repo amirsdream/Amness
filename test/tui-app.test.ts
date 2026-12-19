@@ -901,6 +901,23 @@ test("yolo mid-run: switching modes answers the open approval question, and late
   await t.key(KEY.ctrlD); await t.app.done;
 });
 
+test("yolo mid-run from the keyboard: /mode yolo and shift+tab work while the model is working, and the next command does not ask", async () => {
+  const g = gate();
+  const t = rig([async () => { await g.p; return call("sh", { cmd: "touch later.txt" }); }, say("done")]); await t.start();
+  const a = t.app as any;
+  await t.submit("go");
+  assert.ok(await t.until(() => t.app.running));
+  await t.submit("/mode yolo");
+  assert.equal(a.mode, "yolo", "/mode runs during a run");
+  assert.ok(!t.has("finish or interrupt"));
+  a.setMode("default"); for (let i = 0; i < 3; i++) await t.key(KEY.backtab);
+  assert.equal(a.mode, "yolo", "shift+tab reaches yolo: ask, auto-edit, plan, yolo");
+  g.open();
+  assert.ok(await t.until(() => t.idle()));
+  assert.ok(existsSync(join(a.cwd, "later.txt")));
+  await t.key(KEY.ctrlD); await t.app.done;
+});
+
 test("yolo from inside the question: 'Yes, and stop asking' switches to yolo for the rest of the session", async () => {
   const t = rig([call("sh", { cmd: "touch one.txt" }), call("sh", { cmd: "touch two.txt" }), say("done")]); await t.start();
   const a = t.app as any;
