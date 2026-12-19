@@ -32,6 +32,7 @@ Loop and safety
 - [Hooks](#hooks)
 - [Approval reviewer (opt-in)](#approval-reviewer-opt-in)
 - [Independent reviewer (opt-in)](#independent-reviewer-opt-in)
+- [Finish gate (opt-in)](#finish-gate-opt-in)
 
 Context and cost
 
@@ -470,6 +471,35 @@ Do not retry the same call; choose another approach or explain what you could no
 - Status: opt-in.
 
 **Related pages.** [Evaluating the harness](evaluation.md).
+
+## Finish gate (opt-in)
+
+**What it is.** The finish checks (the claims ledger, test coverage, unused new files, your verify command and the reviewer) run only when the model calls `finish`. A model can also end a run with a plain answer, and then none of these checks run. With the finish gate on, a run that ends with a plain answer after it changed something gets one short reminder: "Call finish with what you changed and how you checked it." Then the finish checks run as usual.
+
+**The rule.**
+
+- A task run (`amness run`, `amness eval`): the reminder comes when the run edited files or ran commands.
+- The chat (terminal and desktop): the reminder comes only when the turn edited files. A question that only reads files or runs a command never gets it.
+- Only once per run. If the model answers in plain text again, Amness accepts the answer, as it does today.
+
+**What you see.** A line "finish gate: ended in text after changes" in the terminal and in the desktop.
+
+**Why you would use it.** In 29 evaluation runs, 4 of the 12 runs that passed ended with a plain answer and never called `finish`, so no finish check ran for them.
+
+**How to use it.**
+
+1. In the chat (terminal or desktop): `/harness finish on` or `/harness finish off`. It is also in `/harness` and in the desktop's Harness settings as **Finish gate**.
+2. One run: `amness run --finish-gate "task"`.
+3. Library: `createCodeAgent({ model, cwd, finishGate: true })`.
+4. To compare: `amness eval --variants full,full+finish`.
+
+**Limits and common problems.**
+
+- It costs one more model turn when it fires.
+- It does not force a finish: a model that ignores the reminder still ends with its answer.
+- Status: Opt-in. Not measured. Covered by automated tests with scripted models.
+
+**Related pages.** [Agent loop](agent-loop.md), [Evaluating the harness](evaluation.md).
 
 ## Models per job and a fallback
 

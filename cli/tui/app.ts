@@ -737,8 +737,8 @@ export class App {
     const run = traceRuns(v.lc.lines)[c.run]; if (!run || !run.models.length) return this.toast("this chat's run has no recorded model replies to replay", "warn");
     this.toast(`replaying chat ${c.n} with the current harness…`);
     try {
-      const { off, maxSteps, stagnationTurns, contextBudget, governRewrites, earlyHandoff, extend } = this.harnessOptions() as Partial<Options>;
-      const rep = await replayRun(run, { off, maxSteps, stagnationTurns, contextBudget, governRewrites, earlyHandoff, extend });
+      const { off, maxSteps, stagnationTurns, contextBudget, governRewrites, earlyHandoff, finishGate, extend } = this.harnessOptions() as Partial<Options>;
+      const rep = await replayRun(run, { off, maxSteps, stagnationTurns, contextBudget, governRewrites, earlyHandoff, finishGate: finishGate ? "edits" : undefined, extend });   // the app is chat mode
       const head: TraceLine = { t: new Date().toISOString(), ms: 0, kind: "replay", same: rep.same, detail: formatReplay([{ ...rep, run: c.n }]) };
       const chat: TraceLine = { t: head.t, ms: 0, kind: "chat", text: c.title };
       this.openAdvancedLines([head, chat, ...rep.lines], `replay of chat ${c.n}: ${rep.same ? "same as recorded" : `${rep.onlyRecorded.length + rep.onlyReplayed.length} difference(s)`}`);
@@ -1299,7 +1299,7 @@ export class App {
   harnessOptions() {
     const p = this.profileOptions(), v = harnessView(this.cfg, { off: p.off, maxSteps: p.maxSteps, stagnationTurns: p.stagnationTurns }), h = this.cfg.harness ?? {};
     const off = v.guards.filter((g) => !g.on).map((g) => g.name) as Guard[];
-    return { ...p, ...(off.length && { off }), maxSteps: v.maxSteps, stagnationTurns: v.stagnationTurns, ...(h.contextBudget && { contextBudget: h.contextBudget }), ...(h.governRewrites && { governRewrites: true }), ...(h.earlyHandoff && { earlyHandoff: true }), ...(h.extend && { extend: h.extend }) };
+    return { ...p, ...(off.length && { off }), maxSteps: v.maxSteps, stagnationTurns: v.stagnationTurns, ...(h.contextBudget && { contextBudget: h.contextBudget }), ...(h.governRewrites && { governRewrites: true }), ...(h.earlyHandoff && { earlyHandoff: true }), ...(h.finishGate && { finishGate: true }), ...(h.extend && { extend: h.extend }) };
   }
   private profileOptions(): { off?: Guard[]; stagnationTurns?: number; maxSteps?: number } {
     try { this.profile = loadProfile(this.cwd, this.cfg.model); } catch (e) { this.profile = { profile: {}, sources: [] }; this.note(`profile ignored: ${(e as Error).message}`); }

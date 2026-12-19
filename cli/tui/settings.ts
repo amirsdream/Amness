@@ -101,6 +101,7 @@ const DEFS: Def[] = [
   { group: "harness", id: "contextBudget", label: "Context budget", help: "Characters of history before old tool output is shortened (when the model's window is not known).", kind: "number", read: (a) => ({ value: harnessView(a.cfg, a.profile?.profile).contextBudget }), write: (_, v) => `/harness budget ${v}` },
   { group: "harness", id: "governRewrites", label: "Cost-aware rewrites", help: "Shorten old output only when that saves more than the lost prompt cache costs. Not measured to help.", kind: "toggle", read: (a) => ({ value: !!a.cfg.harness?.governRewrites }), write: (_, v) => `/harness rewrites ${onoff(v)}` },
   { group: "harness", id: "earlyHandoff", label: "Early handoff", help: "Write the handoff note in the background once the context is 70% full, so the run does not stop to wait for it. Not measured to help.", kind: "toggle", read: (a) => ({ value: !!a.cfg.harness?.earlyHandoff }), write: (_, v) => `/harness early ${onoff(v)}` },
+  { group: "harness", id: "finishGate", label: "Finish gate", help: "When a run ends with a plain answer after it edited files or ran commands, remind the model once to call finish, so the finish checks run. In chat only after edits. Not measured yet.", kind: "toggle", read: (a) => ({ value: !!a.cfg.harness?.finishGate }), write: (_, v) => `/harness finish ${onoff(v)}` },
   { group: "harness", id: "extend", label: "Step extension", help: "At the step limit, one extension of half the limit while the run still makes measurable progress. Not measured yet.", kind: "toggle", read: (a) => ({ value: !!harnessView(a.cfg, a.profile?.profile).extend }), write: (_, v) => `/harness extend ${onoff(v)}` },
   { group: "harness", id: "harnessReset", label: "Defaults", help: "Switch every guard back on and reset the limits.", kind: "action", command: "/harness reset", button: "Reset" },
   // safety
@@ -196,7 +197,7 @@ function setProfileField(model: string, key: "toolChoice" | "thinkingBudget" | "
 const shownIn = (d: Def, front: "terminal" | "desktop") => !d.only || d.only === front;
 
 /** The config key behind a setting, for the ones kept in the config files (layers). Others (verify, check, folders) are per project already. */
-const HARNESS = ["maxSteps", "stagnationTurns", "contextBudget", "governRewrites", "earlyHandoff", "extend", "harnessReset"];
+const HARNESS = ["maxSteps", "stagnationTurns", "contextBudget", "governRewrites", "earlyHandoff", "finishGate", "extend", "harnessReset"];
 const CONFIG_IDS = new Set(["notify", "provider", "model", "effort", "fallback", "router", "api", "maxConcurrent", "contextWindow", "taskBudget", "compactAt", "clearToolsAt", "sandbox", "sandboxEngine", "sandboxImage", "sandboxRuntime", "lsp", "exploreRanges", "review", "approvalReviewer", "quarantine", "embeddings", "shell", "strategy", "prompt", "keepWarm", "stableTools", "plans", "theme", "vim", "fullTrace", "traceLimitMb"]);
 export const configKeyOf = (id: string): string | undefined => (id === "budget" ? "maxTokens" : HARNESS.includes(id) ? "harness" : CONFIG_IDS.has(id) ? id : undefined);
 /** Your own settings: never saved to a project file (where your key goes, how your terminal looks). */
