@@ -4,6 +4,7 @@
 
 - **Step numbers start again at 1 for each question** (terminal and desktop). The LOOP panel numbered steps across the whole session, so after a few questions it showed "step 75 of 60: close to the step limit" although the run itself was at step 5. The limit (60 in chat, 40 for a task) was always per run; now the panel says so too. `/loop` marks where each new run starts.
 - **Long chats of short answers now hand off when the context fills.** The handoff note only ran from the second step of a run, and a chat answer without tools is a single step, so such a chat never compacted. It now also runs at the start of a turn, and keeps the question you just asked word for word.
+- **Web search in every chat, on by default** (terminal, desktop, `amness run`, `amness acp`). `web_search` and `fetch_url` were only in the research agent. Choose the engine with `/set webSearch` (auto, tavily, brave, exa, duckduckgo); Brave and Exa are new, next to Tavily and keyless DuckDuckGo. A keyed engine that fails falls back to DuckDuckGo for that search. When DuckDuckGo blocks automated searches, the tool now says so instead of "no results", which made the model retry. Turn either tool off in `/tools`; `amness run --no-web` leaves them out, and `amness eval` never offers them.
 
 ## 0.13.0 (2026-12-07)
 

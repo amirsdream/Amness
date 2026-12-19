@@ -34,6 +34,7 @@ import { applyOps, parsePatch, replaceMany } from "./patch.ts";
 import { proposeContract, reviewWork } from "./review.ts";
 import type { HookRunner } from "./hooks.ts";
 import { routedByFunction } from "./router.ts";
+import { webTools, type SearchProvider } from "./web.ts";
 import { applySystem, checkPolicies, composeHooks, type Plugin } from "./plugins.ts";
 import { OBFUSCATED_EXEC, Permissions, commandViews, type PermissionChecker } from "./permissions.ts";
 
@@ -315,6 +316,8 @@ export type CodeAgentOptions = {
   /** Only these tools (and finish) are offered. Default: the model card's profile `tools`. */
   /** The user's tool choices (the tool picker): per tool name, or `<server>__*` for a whole MCP server. Read at every request. */
   toolPicks?: () => ToolPicks | undefined;
+  /** web_search and fetch_url: on by default (keyless DuckDuckGo unless a key is set; see `searchProvider`). Pass a provider to choose the engine, or false for none. Each can still be turned off in the tool picker. */
+  web?: false | SearchProvider;
   toolAllow?: string[];
   /**
    * A stronger model to consult. "native": the main model carries Anthropic's advisor tool itself (only the prompt lines are added here).
@@ -486,7 +489,7 @@ export function createCodeAgent(o: CodeAgentOptions) {
   const shellCheck = o.check ? async () => { const out = await runShell(o.check!, o.cwd, 60_000); return out.startsWith("exit=0") ? "" : `\n\n[post-edit check \`${o.check}\` failed; fix this before moving on]\n${clip(out, 1500)}`; } : undefined;
   const postEdit = shellCheck || lsp ? async (paths: string[]) => (await shellCheck?.() ?? "") + (await lsp?.report(paths) ?? "") : undefined;
   const wrap = o.wrapTools ?? ((t: Tool[]) => t);
-  const registry = new Registry(wrap([...codeTools(o.cwd, { guidance, procs, beforeShell: o.beforeShell, sandbox: sandboxMode, onChange: (p, isNew) => { touched.add(p); if (isNew) created.add(slash(p).replace(/^\.\//, "")); }, mode, check: postEdit, dirs: o.dirs, outside: o.outside, related: o.off?.includes("anchor") ? undefined : (files) => (codeIndex ? relatedFiles(codeIndex, files) : "") }), ...(backend ? memoryTools(backend) : []), ...(o.tools ?? [])]));
+  const registry = new Registry(wrap([...codeTools(o.cwd, { guidance, procs, beforeShell: o.beforeShell, sandbox: sandboxMode, onChange: (p, isNew) => { touched.add(p); if (isNew) created.add(slash(p).replace(/^\.\//, "")); }, mode, check: postEdit, dirs: o.dirs, outside: o.outside, related: o.off?.includes("anchor") ? undefined : (files) => (codeIndex ? relatedFiles(codeIndex, files) : "") }), ...(backend ? memoryTools(backend) : []), ...(o.web === false ? [] : webTools(o.web)), ...(o.tools ?? [])]));
   const shown = new Set<string>();   // memory notes already in this conversation
   const rescanIndex = () => { if (codeIndex && !registry.get("repo_map") && codeIndex.list().length >= indexMin) registry.add(...indexTools(codeIndex)); };
   rescan(); rescanIndex();

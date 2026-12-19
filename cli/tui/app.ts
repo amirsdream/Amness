@@ -9,7 +9,7 @@ import { type RequestRecord, pickFor, onAdapterWarning, quarantineReader, vision
 import { detectWindow } from "../models.ts";
 import { hubOptions, mcpEntries } from "../mcpconfig.ts";
 import { McpHub, type McpElicitation } from "../../src/mcp.ts";
-import { PROVIDERS, applyTeam, forProject, home, keyFor, keyIdOf, layerNotes, rememberWindow, saveConfig, saveTo, storeKey, traceLimitBytes, windowFor, type Config } from "../config.ts";
+import { PROVIDERS, applyTeam, forProject, home, keyFor, keyIdOf, layerNotes, rememberWindow, saveConfig, saveTo, searchFor, storeKey, traceLimitBytes, windowFor, type Config } from "../config.ts";
 import { noStore, where } from "../keystore.ts";
 import { editExternally, editorCommand, readClipboardImage, savePastedImage } from "./external.ts";
 import { fileOpenCommand } from "./find.ts";
@@ -129,7 +129,7 @@ export class App {
     this.bg = new BackgroundTasks({ cwd: o.cwd, maxTokens: () => this.cfg.maxTokens, onChange: () => this.render(), onEnd: (t) => this.bgEnded(t),
       run: ({ dir, task, budget, signal, onEvent }) => {
         // A fresh agent in the task's worktree, on the same models. Edits there are allowed (they are isolated); a command that needs approval is refused, since nobody is there to answer.
-        const a = createCodeAgent({ model: this.model, models: this.roles, modelById: (id) => this.wired?.byRef(id) ?? this.model, cwd: dir, memory: false, budget, signal: () => signal, sandbox: this.cfg.sandbox,
+        const a = createCodeAgent({ model: this.model, models: this.roles, modelById: (id) => this.wired?.byRef(id) ?? this.model, cwd: dir, memory: false, web: searchFor(this.cfg), budget, signal: () => signal, sandbox: this.cfg.sandbox,
           permissions: { mode: () => (this.mode === "yolo" ? "yolo" : "acceptEdits") }, approve: async () => "this is a background task, so nobody can approve this right now; it was refused. Do it another way, or say in your summary what still needs doing",
           verify: this.verify, onEvent });
         return a.run(task).finally(() => a.procs?.dispose());
@@ -205,7 +205,7 @@ export class App {
     try { w = wireModels(this.cfg, make(this.cfg), make, { ...hooks, cwd: this.cwd }); } catch (e) { this.note(`model roles ignored: ${(e as Error).message}`); w = wireModels({ ...this.cfg, models: undefined, fallback: undefined, router: false }, make(this.cfg), make, { ...hooks, cwd: this.cwd }); }
     this.model = w.model; this.roles = w.roles; this.wired = w;
     this.agent = createCodeAgent({
-      model: this.model, modelById: (id) => w.byRef(id), cwd: this.cwd, chat: true, plans: this.cfg.plans || undefined, contextWindow: () => windowFor(this.cfg), onWindow: (w, id) => { rememberWindow(this.cfg, w, id); this.notify("info", `context window learned: ${w.toLocaleString()} tokens`, [dim(`  context window learned: ${w.toLocaleString()} tokens`)]); }, permissions: { mode: () => this.mode }, approve: this.approve, inbox: () => this.drainQueue(),
+      model: this.model, modelById: (id) => w.byRef(id), cwd: this.cwd, chat: true, web: searchFor(this.cfg), plans: this.cfg.plans || undefined, contextWindow: () => windowFor(this.cfg), onWindow: (w, id) => { rememberWindow(this.cfg, w, id); this.notify("info", `context window learned: ${w.toLocaleString()} tokens`, [dim(`  context window learned: ${w.toLocaleString()} tokens`)]); }, permissions: { mode: () => this.mode }, approve: this.approve, inbox: () => this.drainQueue(),
       toolPicks: () => this.cfg.tools, onRequest: (r) => { this.requests.push(r); if (this.requests.length > 50) this.requests.shift(); this.ensureTracer().request(r); }, pause: (p) => this.pauseAt(p), signal: () => this.ac?.signal, budget: this.budget, verify: this.verify, check: this.check, review: this.cfg.review || undefined, exploreRanges: this.cfg.exploreRanges || undefined, stableTools: this.cfg.stableTools || undefined, advisor: nativeAdvisor(this.cfg) ? "native" : w.advisor, ladder: w.ladder, lsp: this.cfg.lsp || undefined, approvalReviewer: this.cfg.approvalReviewer ? (w.approve ? { model: w.approve } : true) : undefined, quarantine: this.cfg.quarantine ? (w.quarantine ? quarantineReader(w.quarantine) : true) : undefined, dirs: this.allowedDirs, outside: (r) => this.askOutside(r), beforeShell: (cmd) => this.beforeShell(cmd), record: () => this.persist || !!this.cfg.fullTrace || !!this.advanced || this.pauses.any, models: this.roles, sandbox: () => this.cfg.sandbox ?? "off", hooks: this.hooks?.count() ? this.hooks : undefined, plugins: this.activePlugins().length ? this.activePlugins() : undefined, rules: this.rules, ...this.harnessOptions(), editedPlan: () => { const p = this.planEdit; this.planEdit = undefined; return p; }, embedder: this.cfg.embeddings && this.cfg.provider !== "anthropic" ? openaiEmbedder({ apiKey: this.cfg.apiKey, baseUrl: this.cfg.baseUrl }) : undefined, onEvent: (e) => this.onEvent(e as Ev), meta: { provider: this.cfg.provider, model: this.cfg.model },
     });
     for (const m of this.mcp) this.agent.registry.add(...m.tools);                       // attached MCP servers survive rebuilds

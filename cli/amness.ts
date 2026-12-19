@@ -17,7 +17,7 @@ import { runSkills } from "./skillcli.ts";
 import { runSchedule } from "./schedulecli.ts";
 import { ACP_HELP, runAcp } from "./acpcli.ts";
 import { runEval, runTune } from "./evalcli.ts";
-import { CLAUDE_MODELS, OPENAI_MODELS, PROVIDERS, home, keyFor, keyIdOf, loadConfig, mask, ready, rememberWindow, saveConfig, serverName, useServer, windowFor, type Config, type ProviderId } from "./config.ts";
+import { CLAUDE_MODELS, OPENAI_MODELS, PROVIDERS, home, keyFor, keyIdOf, loadConfig, mask, ready, rememberWindow, saveConfig, searchFor, serverName, useServer, windowFor, type Config, type ProviderId } from "./config.ts";
 import { where } from "./keystore.ts";
 import { DEMO_TASK, explain, runDemo } from "./demo.ts";
 import { formatEvent } from "./format.ts";
@@ -475,7 +475,7 @@ async function main() {
   if (quick === "skills") { process.exitCode = await runSkills(argv.slice(1), { confirm: (q) => confirm(q, false) }); return; }
   if (quick === "plugin") { process.exitCode = await runPlugin(argv.slice(1)); return; }
   if (quick === "schedule") { process.exitCode = runSchedule(argv.slice(1)); return; }
-  if (quick === "acp") { if (argv.includes("--help")) return void console.log(ACP_HELP); process.exitCode = await runAcp({ model: rawModel, version: VERSION, maxTokens: cfg.maxTokens }); return; }
+  if (quick === "acp") { if (argv.includes("--help")) return void console.log(ACP_HELP); process.exitCode = await runAcp({ model: rawModel, version: VERSION, maxTokens: cfg.maxTokens, web: searchFor(cfg) }); return; }
   if (quick === "tasks") { const { runTasks } = await import("./bgrun.ts"); process.exitCode = await runTasks(argv.slice(1)); return; }
   if (quick === "service") { const { runService } = await import("./service.ts"); process.exitCode = await runService(argv.slice(1)); return; }
   if (quick === "serve") { const { runServe } = await import("./serve.ts"); process.exitCode = await runServe(argv.slice(1)); return; }

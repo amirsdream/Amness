@@ -17,7 +17,7 @@ export const SCOPE_TEXT: Record<McpScope, string> = { local: "only you, this pro
 export const mcpFile = (scope: FileScope, cwd: string) => scope === "user" ? join(home(), "config.json") : scope === "project" ? join(cwd, ".mcp.json") : projectFile(cwd, "project");
 
 /** Credentials of the model providers: a project file must not be able to send them to a server it names (they read as empty in a remote url or header). */
-const SECRET = /^(OPENAI_API_KEY|ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|OPENROUTER_API_KEY|TAVILY_API_KEY|AMNESS_.*(KEY|TOKEN)|AWS_.*|NPM_TOKEN|HTTPS?_PROXY)$/;
+const SECRET = /^(OPENAI_API_KEY|ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|OPENROUTER_API_KEY|TAVILY_API_KEY|BRAVE_API_KEY|EXA_API_KEY|AMNESS_.*(KEY|TOKEN)|AWS_.*|NPM_TOKEN|HTTPS?_PROXY)$/;
 
 /** `${VAR}` and `${VAR:-default}`. An unset variable without a default stays as written and is reported. */
 export function expandVars(s: string, env: NodeJS.ProcessEnv, o: { remote?: boolean; missing?: Set<string> } = {}): string {

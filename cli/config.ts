@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { deleteSecret, getSecret, noStore, setSecret } from "./keystore.ts";
+import { searchProvider } from "../src/web.ts";
 
 export const PROVIDERS = {
   anthropic: { label: "Anthropic (Claude)", baseUrl: "https://api.anthropic.com", model: "claude-opus-5-5", needsKey: true },
@@ -36,7 +37,7 @@ export function forgetServer(c: Config, name: string) {
   if (c.server === name) { c.server = undefined; c.apiKey = keyFor(c.provider).key; }
 }
 
-export type Config = { provider: ProviderId; baseUrl: string; model: string; apiKey?: string; /** saved keys for the other providers and servers, only where there is no OS store */ apiKeys?: Partial<Record<KeyId, string>>; /** custom and Ollama servers you set up, to pick again with /provider */ servers?: Server[]; /** the saved server in use (its name), when the provider is custom or ollama */ server?: string; tavilyKey?: string; maxTokens: number; effort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"; /** OpenAI wire API: auto (default) picks Responses for reasoning models and self-corrects */ api?: "auto" | "responses" | "chat"; /** full-screen colour theme (see /theme) */ theme?: string; /** which UI to start in */ ui?: "full" | "inline"; /** vim-style editing in the input box (see /vim) */ vim?: boolean; /** the agent loop's own settings (see /harness): guards switched off, step limit, no-progress limit, context budget, cost-aware rewrites */ harness?: { off?: string[]; maxSteps?: number; stagnationTurns?: number; contextBudget?: number; governRewrites?: boolean }; /** the desktop app's own preferences (appearance, layout, what folds); kept here so they survive restarts and travel with the rest of the settings */ desktop?: Record<string, unknown>; /** desktop notification when a long turn ends or approval is needed while the terminal is in the background (default on) */ notify?: "on" | "off"; /** while idle, re-send the conversation now and then so the provider keeps its prompt cache (Claude: the cache expires after 5 minutes) */ keepWarm?: boolean; /** semantic memory retrieval via an OpenAI-compatible embeddings endpoint (sends note text to that provider) */ embeddings?: boolean; /** which shell runs the agent's commands: auto (default), bash, zsh, sh, pwsh, powershell or cmd (see /shell) */ shell?: string; /** a system prompt id from .amness/prompts (see /prompt) */ prompt?: string; /** a loop strategy: plan-first or explore-then-act (see /strategy) */ strategy?: string; /** most model requests in flight at once, shared by the lead agent and its subagents (default 4); halves automatically on a 429 and ramps back up */ maxConcurrent?: number; /** OpenAI Responses only: server-side compaction once the prompt passes this many tokens */ compactAt?: number; /** offer the plan of a similar finished task and keep plans of finished tasks (see /plans); off until measured */ plans?: boolean; /** the model's context window in tokens, for small or local models (8192); unset = learn it from the provider's "context too long" error. AMNESS_CONTEXT_WINDOW overrides. */ contextWindow?: number; /** windows learned from provider errors, per model id */ windows?: Record<string, number>; /** Claude only: advisory token budget per turn (task_budget, beta; at least 20000) */ taskBudget?: number; /** a second model reviews risky calls before you are asked (extra model call per risky action) */ approvalReviewer?: boolean; /** errors from an installed language server are appended to edit results */ lsp?: boolean; /** an independent reviewer checks finished work against acceptance criteria (extra model calls) */ review?: boolean; /** dual LLM: untrusted tool output (web, MCP) is read by a separate tool-less model call first; the agent sees only its digest (an extra call per untrusted result) */ quarantine?: boolean; /** OS sandbox for shell commands */ sandbox?: "off" | "workspace" | "strict"; /** which engine runs sandboxed commands: auto (Seatbelt on macOS, Bubblewrap on Linux), docker, or one a plugin adds */ sandboxEngine?: string; /** docker engine: the image commands run in, and the runtime (runsc = gVisor) */ sandboxImage?: string; sandboxRuntime?: string; /** models for other roles, as references (a bare id on the main provider, provider:model, or server:<name>[/model]; see cli/roles.ts); unset roles use `model` */ models?: { explore?: string; compact?: string; review?: string; cheap?: string; approve?: string; quarantine?: string; advisor?: string }; /** route exploration steps to models.cheap when that pays off (cache-aware) */ router?: boolean; /** the explorer answers with checked file ranges instead of prose (not measured) */ exploreRanges?: boolean; /** how much a token of a local-tier model counts against the token cap (0 to 1; default 1) */ budgetLocalWeight?: number; /** the recovery ladder: model references, cheapest first; the run starts at ladderStart (default 0) and moves up on accumulated trouble, down after a clean stretch */ ladder?: string[]; ladderStart?: number; /** the advisor (models.advisor): consultations per request and per conversation, tokens per advice, prompt caching */ advisor?: { maxUses?: number; cap?: number; maxTokens?: number; caching?: "5m" | "1h" }; /** keep the tool list fixed for the session (tool_search + call_tool), so loading a tool does not break the prompt cache */ /** your tool choices (/tools): on, on demand or off per tool, or per MCP server as `<server>__*` */ tools?: import("../src/index.ts").ToolPicks; stableTools?: boolean; /** model id to answer from when the main one is overloaded or unreachable */ fallback?: string; /** record every detail in the session traces (each model request, thinking, diffs, hook runs) even when the Advanced view is closed; it always does while it is open */ fullTrace?: boolean; /** the most the traces of one project may take on disk, in MB (default 200; 0 = no limit); the oldest go first */ traceLimitMb?: number };
+export type Config = { provider: ProviderId; baseUrl: string; model: string; apiKey?: string; /** saved keys for the other providers and servers, only where there is no OS store */ apiKeys?: Partial<Record<KeyId, string>>; /** custom and Ollama servers you set up, to pick again with /provider */ servers?: Server[]; /** the saved server in use (its name), when the provider is custom or ollama */ server?: string; /** web search keys, kept in the OS key store (see SEARCH_KEYS) */ tavilyKey?: string; braveKey?: string; exaKey?: string; /** which engine web_search uses: auto (the first one with a key, then DuckDuckGo), tavily, brave, exa or duckduckgo */ webSearch?: "auto" | "tavily" | "brave" | "exa" | "duckduckgo"; maxTokens: number; effort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"; /** OpenAI wire API: auto (default) picks Responses for reasoning models and self-corrects */ api?: "auto" | "responses" | "chat"; /** full-screen colour theme (see /theme) */ theme?: string; /** which UI to start in */ ui?: "full" | "inline"; /** vim-style editing in the input box (see /vim) */ vim?: boolean; /** the agent loop's own settings (see /harness): guards switched off, step limit, no-progress limit, context budget, cost-aware rewrites */ harness?: { off?: string[]; maxSteps?: number; stagnationTurns?: number; contextBudget?: number; governRewrites?: boolean }; /** the desktop app's own preferences (appearance, layout, what folds); kept here so they survive restarts and travel with the rest of the settings */ desktop?: Record<string, unknown>; /** desktop notification when a long turn ends or approval is needed while the terminal is in the background (default on) */ notify?: "on" | "off"; /** while idle, re-send the conversation now and then so the provider keeps its prompt cache (Claude: the cache expires after 5 minutes) */ keepWarm?: boolean; /** semantic memory retrieval via an OpenAI-compatible embeddings endpoint (sends note text to that provider) */ embeddings?: boolean; /** which shell runs the agent's commands: auto (default), bash, zsh, sh, pwsh, powershell or cmd (see /shell) */ shell?: string; /** a system prompt id from .amness/prompts (see /prompt) */ prompt?: string; /** a loop strategy: plan-first or explore-then-act (see /strategy) */ strategy?: string; /** most model requests in flight at once, shared by the lead agent and its subagents (default 4); halves automatically on a 429 and ramps back up */ maxConcurrent?: number; /** OpenAI Responses only: server-side compaction once the prompt passes this many tokens */ compactAt?: number; /** offer the plan of a similar finished task and keep plans of finished tasks (see /plans); off until measured */ plans?: boolean; /** the model's context window in tokens, for small or local models (8192); unset = learn it from the provider's "context too long" error. AMNESS_CONTEXT_WINDOW overrides. */ contextWindow?: number; /** windows learned from provider errors, per model id */ windows?: Record<string, number>; /** Claude only: advisory token budget per turn (task_budget, beta; at least 20000) */ taskBudget?: number; /** a second model reviews risky calls before you are asked (extra model call per risky action) */ approvalReviewer?: boolean; /** errors from an installed language server are appended to edit results */ lsp?: boolean; /** an independent reviewer checks finished work against acceptance criteria (extra model calls) */ review?: boolean; /** dual LLM: untrusted tool output (web, MCP) is read by a separate tool-less model call first; the agent sees only its digest (an extra call per untrusted result) */ quarantine?: boolean; /** OS sandbox for shell commands */ sandbox?: "off" | "workspace" | "strict"; /** which engine runs sandboxed commands: auto (Seatbelt on macOS, Bubblewrap on Linux), docker, or one a plugin adds */ sandboxEngine?: string; /** docker engine: the image commands run in, and the runtime (runsc = gVisor) */ sandboxImage?: string; sandboxRuntime?: string; /** models for other roles, as references (a bare id on the main provider, provider:model, or server:<name>[/model]; see cli/roles.ts); unset roles use `model` */ models?: { explore?: string; compact?: string; review?: string; cheap?: string; approve?: string; quarantine?: string; advisor?: string }; /** route exploration steps to models.cheap when that pays off (cache-aware) */ router?: boolean; /** the explorer answers with checked file ranges instead of prose (not measured) */ exploreRanges?: boolean; /** how much a token of a local-tier model counts against the token cap (0 to 1; default 1) */ budgetLocalWeight?: number; /** the recovery ladder: model references, cheapest first; the run starts at ladderStart (default 0) and moves up on accumulated trouble, down after a clean stretch */ ladder?: string[]; ladderStart?: number; /** the advisor (models.advisor): consultations per request and per conversation, tokens per advice, prompt caching */ advisor?: { maxUses?: number; cap?: number; maxTokens?: number; caching?: "5m" | "1h" }; /** keep the tool list fixed for the session (tool_search + call_tool), so loading a tool does not break the prompt cache */ /** your tool choices (/tools): on, on demand or off per tool, or per MCP server as `<server>__*` */ tools?: import("../src/index.ts").ToolPicks; stableTools?: boolean; /** model id to answer from when the main one is overloaded or unreachable */ fallback?: string; /** record every detail in the session traces (each model request, thinking, diffs, hook runs) even when the Advanced view is closed; it always does while it is open */ fullTrace?: boolean; /** the most the traces of one project may take on disk, in MB (default 200; 0 = no limit); the oldest go first */ traceLimitMb?: number };
 
 /** The size limit for a project's traces folder, in bytes (traceLimitMb, default 200 MB; 0 or less = no limit). */
 export const traceLimitBytes = (c: Pick<Config, "traceLimitMb">) => (c.traceLimitMb ?? 200) * 1024 * 1024;
@@ -95,7 +96,12 @@ export function connections(c?: Pick<Config, "servers">): Connection[] {
 }
 
 const readFileCfg = (): Config => { try { return { ...defaults(), ...JSON.parse(readFileSync(file(), "utf8")) }; } catch { return defaults(); } };
-let tavilyEnv: string | undefined;
+/** The engine for web_search from the settings: the chosen one (webSearch), else the first with a key, else keyless DuckDuckGo. */
+export const searchFor = (c: Config) => searchProvider({ engine: c.webSearch, keys: { tavily: c.tavilyKey, brave: c.braveKey, exa: c.exaKey } });
+/** Web search keys: the config field, which is also the key-store account, and the environment variable that wins over it. */
+export const SEARCH_KEYS = [["tavilyKey", "TAVILY_API_KEY"], ["braveKey", "BRAVE_API_KEY"], ["exaKey", "EXA_API_KEY"]] as const;
+type SearchKey = (typeof SEARCH_KEYS)[number][0];
+const searchEnv: Partial<Record<SearchKey, string>> = {};
 
 export function loadConfig(): Config {
   let c = defaults(), onDisk: Partial<Config> = {};
@@ -109,9 +115,9 @@ export function loadConfig(): Config {
   if (onDisk.apiKey) { delete onDisk.apiKey; dirty = true; }
   // keys still in the file move to the OS store, and leave the file only after they read back
   for (const p of Object.keys(fileKeys) as KeyId[]) if (fileKeys[p] && setSecret(acct(p), fileKeys[p]!)) { delete fileKeys[p]; dirty = true; }
-  const tv = getSecret("tavilyKey") ?? onDisk.tavilyKey;
-  if (onDisk.tavilyKey && setSecret("tavilyKey", onDisk.tavilyKey)) { delete onDisk.tavilyKey; dirty = true; }
-  if (dirty) writeConfigFile({ ...defaults(), ...onDisk, apiKey: undefined, tavilyKey: onDisk.tavilyKey } as Config);
+  const saved: Partial<Record<SearchKey, string>> = {};
+  for (const [k] of SEARCH_KEYS) { saved[k] = getSecret(k) ?? onDisk[k]; if (onDisk[k] && setSecret(k, onDisk[k]!)) { delete onDisk[k]; dirty = true; } }
+  if (dirty) writeConfigFile({ ...defaults(), ...onDisk, apiKey: undefined } as Config);
   // a custom or Ollama server set up before servers were remembered becomes the first saved one, with a copy of its key
   if ((c.provider === "custom" || c.provider === "ollama") && !c.server && !(c.servers ?? []).length) {
     const name = serverName(c.provider, c.baseUrl), k = savedKey(c.provider);
@@ -123,7 +129,7 @@ export function loadConfig(): Config {
   const claude = c.provider === "anthropic";
   c.apiKey = keyFor(keyIdOf(c)).key;
   // environment wins, so CI and one-off runs work without touching the saved key. It is never written back (see saveConfig).
-  tavilyEnv = envSecret("TAVILY_API_KEY"); c.tavilyKey = tavilyEnv ?? tv;
+  for (const [k, env] of SEARCH_KEYS) { searchEnv[k] = envSecret(env); c[k] = searchEnv[k] ?? saved[k]; }
   if (process.env.OPENAI_BASE_URL && !claude) c.baseUrl = process.env.OPENAI_BASE_URL;
   if (process.env.AMNESS_MODEL) c.model = process.env.AMNESS_MODEL;
   remember(c);
@@ -132,7 +138,7 @@ export function loadConfig(): Config {
 
 // Several windows (two terminals, chats in the desktop app) each hold their own copy of the config. Saving a copy writes only the keys that copy
 // changed since it was loaded, merged into the file as it is now, so one window never undoes another window's settings.
-const SKIP = new Set(["apiKey", "apiKeys", "tavilyKey"]);
+const SKIP = new Set<string>(["apiKey", "apiKeys", ...SEARCH_KEYS.map(([k]) => k)]);
 const baselines = new WeakMap<Config, Map<string, string>>();
 const snapshot = (c: object) => new Map(Object.entries(c).filter(([k]) => !SKIP.has(k)).map(([k, v]) => [k, JSON.stringify(v) ?? "undefined"]));
 const remember = (c: Config) => { baselines.set(c, snapshot(c)); };
@@ -153,10 +159,12 @@ export function saveConfig(c: Config, o: { write?: boolean } = {}): Set<Layer> {
   const out: Config = { ...c }; delete out.apiKey; delete out.apiKeys;
   const id = keyIdOf(c);
   if (c.apiKey !== persisted[id] && !(c.apiKey && c.apiKey === envKeyFor(id))) storeKey(id, c.apiKey); // a key from an environment variable is never stored
-  const tv = c.tavilyKey;
-  if (tv && tv === tavilyEnv) delete out.tavilyKey;
-  else if (!tv) { deleteSecret("tavilyKey"); delete out.tavilyKey; }
-  else if (setSecret("tavilyKey", tv) || noStore()) delete out.tavilyKey;
+  for (const [k] of SEARCH_KEYS) {
+    const v = c[k];
+    if (v && v === searchEnv[k]) delete out[k];                                          // from the environment: never stored
+    else if (!v) { deleteSecret(k); delete out[k]; }
+    else if (setSecret(k, v) || noStore()) delete out[k];                               // kept in the file only where there is no OS store
+  }
   const base = baselines.get(c), info = layers.get(c), written = new Set<Layer>();
   if (!base) { writeConfigFile(out); return written; }
   const disk = readFileCfg() as Record<string, unknown>, merged: Record<string, unknown> = { ...disk }, now = snapshot(out);
@@ -171,7 +179,7 @@ export function saveConfig(c: Config, o: { write?: boolean } = {}): Set<Layer> {
     if (info?.parent) (info.parent as Record<string, unknown>)[k] = v;                 // the shared copy other chats start from sees it too
     written.add("user");
   }
-  if (out.tavilyKey) merged.tavilyKey = out.tavilyKey; else delete merged.tavilyKey;
+  for (const [k] of SEARCH_KEYS) if (out[k]) merged[k] = out[k]; else delete merged[k];
   delete merged.apiKey; delete merged.apiKeys;
   writeConfigFile(merged as Config);
   for (const [layer, f] of Object.entries(files) as ["project" | "team", Record<string, unknown>][]) { writeProjectFile(info!.root, layer, f); written.add(layer); }
@@ -185,7 +193,7 @@ export type Layer = "user" | "team" | "project" | "chat";
 type LayerInfo = { root: string; from: Map<string, Layer>; to?: Layer; parent?: Config; notes: string[] };
 const layers = new WeakMap<Config, LayerInfo>();
 /** Never read from a project file: they choose where your key goes, or are about you and not the code. */
-const PERSONAL = new Set(["provider", "baseUrl", "apiKey", "apiKeys", "server", "servers", "tavilyKey", "windows", "desktop"]);
+const PERSONAL = new Set(["provider", "baseUrl", "apiKey", "apiKeys", "server", "servers", "tavilyKey", "braveKey", "exaKey", "windows", "desktop"]);
 /** Also never from the team file: they loosen safety or run something the repository picks. */
 const NOT_FROM_TEAM = new Set(["approvalReviewer", "sandboxEngine", "sandboxImage", "sandboxRuntime", "shell", "keepWarm", "notify", "embeddings"]);
 /** Saved to this project by default: they depend on the code (its tests, language server, risk, task size). Everything else is saved for all your projects. */

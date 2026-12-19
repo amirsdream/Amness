@@ -38,6 +38,7 @@ Context and cost
 - [Models per job and a fallback](#models-per-job-and-a-fallback)
 - [Cache-aware routing (opt-in)](#cache-aware-routing-opt-in)
 - [Memory](#memory)
+- [Web search](#web-search)
 - [Code index](#code-index)
 - [Editing](#editing)
 - [Send each file line once](#send-each-file-line-once)
@@ -196,7 +197,7 @@ Before the first command of a turn that may change files, Amness records your wo
 
 **What it is.** Three protections for text and keys that could cause harm.
 
-- *Untrusted content.* Output from MCP tools is wrapped in a notice that says it is data, not orders. The research agent's `web_search` and `fetch_url` tools are wrapped in the same way. (MCP is a standard way to add outside tools.)
+- *Untrusted content.* Output from MCP tools is wrapped in a notice that says it is data, not orders. The `web_search` and `fetch_url` tools are wrapped in the same way. (MCP is a standard way to add outside tools.)
 - *Taint.* *Taint* means text that came from an untrusted source. If a shell command contains three or more words in a row that were copied from untrusted output, Amness asks you first. A single very long word (24 characters or more), such as a URL, counts too. This check works in every permission mode, and allow rules do not skip it.
 - *Secrets.* Amness masks keys in tool output before the model sees them. The masked kinds are Anthropic, OpenAI, GitHub, AWS, Slack, Google, Stripe and npm tokens, JWTs, private keys, bearer tokens, and assignments such as `PASSWORD=...`. Masked text also does not reach the trace file.
 
@@ -669,6 +670,27 @@ Amness makes the note name from the first words of the text.
 - Status: default. Covered by automated tests. Whether the ranking and the learning help on real tasks is not measured.
 
 **Related pages.** [Using the chat](usage.md), [Safety and privacy](safety.md).
+
+## Web search
+
+**What it is.** Two tools for the chat agent: `web_search` finds pages, and `fetch_url` reads one page as text. They are on by default, in the terminal, the desktop app, `amness run` and `amness acp`.
+
+**Why you would use it.** The agent can look up a library's current docs, an error message or a release note, instead of guessing from what the model learned in training.
+
+**How to use it.**
+
+1. Ask a question that needs the web. The agent calls `web_search` when it decides it needs to.
+2. Choose the engine in settings (*Search & memory*) or with `/set webSearch <engine>`:
+   - `auto` (default): the first engine with a key, in this order: Tavily, Brave, Exa. With no key it uses DuckDuckGo.
+   - `tavily`, `brave` or `exa`: needs that engine's key (`/set tavilyKey`, `/set braveKey`, `/set exaKey`, or the `TAVILY_API_KEY`, `BRAVE_API_KEY`, `EXA_API_KEY` environment variables). Keys are kept in your system's key store.
+   - `duckduckgo`: needs no key, but it blocks automated searches after a few quick queries. The tool then tells the agent it is blocked, so the agent does not retry again and again.
+3. If a keyed engine fails (for example, its quota is used up), that search falls back to DuckDuckGo, and the result says so.
+4. To turn a tool off, or load it only when needed, open `/tools` and change the *Web* group.
+5. Benchmark runs: `amness run --no-web` leaves both tools out. Evaluations (`amness eval`) never offer them, so results do not depend on what a search engine returns that day. The harness card records the engine as `tools.web`.
+
+**Safety.** Text from the web is marked as untrusted data (see [Untrusted content](#untrusted-content-taint-and-secrets)). `fetch_url` refuses local and private addresses.
+
+**Status.** Default. Covered by automated tests (engine choice, fallback, the bot-check message). Not measured.
 
 ## Code index
 

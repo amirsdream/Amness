@@ -189,7 +189,7 @@ function pluginVariant(model: Model, name: string, found: { spec: VariantSpec; o
     async run(c, dir) {
       const budget = new Budget({ maxTokens: o.maxTokens ?? 400_000 }), events: Record<string, number> = {};
       const r = await createCodeAgent({
-        model, models: o.roles, subagents: o.roles?.explore ? true : undefined, cwd: dir, budget, maxSteps: spec.maxSteps ?? o.maxSteps ?? 30, off: spec.off ?? [], memory: false, plugins: active, tools: c.tools?.(dir),
+        model, models: o.roles, subagents: o.roles?.explore ? true : undefined, cwd: dir, budget, maxSteps: spec.maxSteps ?? o.maxSteps ?? 30, off: spec.off ?? [], memory: false, web: false, plugins: active, tools: c.tools?.(dir),
         verify: spec.verify === false ? undefined : c.verify, review: spec.review || undefined,
         onEvent: countEvents(events),
       }).run(c.task);
@@ -275,6 +275,7 @@ export function harnessVariant(model: Model, name: string, o: { maxSteps?: numbe
       const off = name === "baseline" ? ALL_GUARDS : [...(dropped ? [dropped] : []), ...(o.profile?.off ?? [])];
       if (name === "full+route" && !o.cheap) throw new Error("the full+route variant needs a cheap model: pass --cheap-model <id>");
       const r = await createCodeAgent({
+        web: false,                                                                                   // evals stay offline: results must not depend on what a search engine returns today
         model: name === "full+route" ? routedModel({ strong: model, cheap: o.cheap!, prices: o.prices, onRoute: (d) => { events[d.switched ? `route-${d.tier}` : "route-stay"] = (events[d.switched ? `route-${d.tier}` : "route-stay"] ?? 0) + 1; } }) : model, models: o.roles, subagents: o.roles?.explore || name === "full+ranges" ? true : undefined, exploreRanges: name === "full+ranges" || undefined, tier: o.tier ?? o.profile?.tier, toolAllow: o.profile?.tools, textToolCalls: o.profile?.textToolCalls, stableTools: o.stableTools, ladder: o.ladder, extraAgents: o.extraAgents, ...(o.delegateEdits && { subagents: true }), cwd: dir, budget, maxSteps: o.profile?.maxSteps ?? o.maxSteps ?? 30, toolChoice: o.profile?.toolChoice, stagnationTurns: o.profile?.stagnationTurns, off, memory: false, index: name === "baseline" || feature === "index" ? false : undefined, taint: name === "baseline" || feature === "taint" ? "off" : undefined, tools: c.tools?.(dir),
         plugins: name === "full+plugins" ? o.plugins : [...(o.profile?.prompt ? [promptPlugin(process.cwd(), o.profile.prompt)] : []), ...(o.delegateEdits ? [DELEGATE_PLUGIN] : [])], wrapTools: o.wrapTools, contextWindow: o.contextWindow, compactSchemas: o.compactSchemas, verify: name === "baseline" || name === "no-gate" ? undefined : c.verify, check: name === "full+check" ? c.verify : undefined, review: name === "full+review" || undefined,
         onEvent: countEvents(events),

@@ -33,7 +33,7 @@ export async function runDemo(o: { approve: Approve; onEvent: (e: Event) => void
   const scripted: Model = async () => { await new Promise((r) => setTimeout(r, o.delayMs ?? 500)); return script.shift()!; };
   const events: Event[] = [];
   const agent = createCodeAgent({
-    model: o.model ? o.model(scripted) : scripted, cwd: dir, verify: "node test.js", approve: o.approve,
+    model: o.model ? o.model(scripted) : scripted, cwd: dir, web: false, verify: "node test.js", approve: o.approve,
     onEvent: (e) => (events.push(e), o.onEvent(e)),
   });
   const result = await agent.run(DEMO_TASK);
