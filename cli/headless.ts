@@ -53,6 +53,7 @@ export const HELP = `usage: amness run [flags] "task"
                        a model for one role: a bare id (main provider), provider:model (anthropic:claude-haiku-5-5), or server:<name>[/model]; default from config "models"
   --local-weight <0-1> how much a token of a local-tier model counts against --max-tokens (default 1); 0.1 lets free local workers read a lot
   --stable-tools       keep the tool list the same all run: tools found with tool_search run through call_tool, so the prompt cache survives
+  --early-handoff      write the handoff note in the background once the context is 70% full, so the run does not wait for it (not measured)
   --background         start the run and return at once: it goes on in its own git worktree (--here: in this folder); follow it with amness tasks
   --explore-ranges     the explorer answers with file ranges that are checked against the files (ANSWER / FILES), not prose
   --subagents          offer the task tool (explorer and custom subagents); on by itself when --explore-model or models.explore is set
@@ -68,7 +69,7 @@ exit code: 0 finished, 1 not finished, 2 usage/config error`;
 /** The options of `amness run` (keep in step with HELP). Anything else in the arguments is the task. */
 export const VALUE_FLAGS = new Set(["--cwd", "--mcp-config", "--verify", "--check", "--bundle", "--export", "--trace", "--sandbox", "--sandbox-engine", "--provider", "--model", "--base-url", "--effort", "--api", "--best-of", "--parts", "--image", "--max-tokens",
   "--server", "--add-dir", "--max-steps", "--context-window", "--max-time", "--off", "--plugin", "--tool-choice", "--thinking-budget", "--request", "--local-weight", "--explore-model", "--compact-model", "--review-model", "--cheap-model", "--approve-model", "--quarantine-model", "--advisor-model", "--fallback", "--ladder", "--ladder-start"]);   // --live takes an optional port: it is read on its own, before the task
-export const BOOL_FLAGS = new Set(["--trust-project", "--strict-mcp-config", "--no-mcp", "--trust-hooks", "--review", "--approval-reviewer", "--yes", "--json", "--no-memory", "--plans", "--cache", "--best-of-all", "--quarantine", "--keep-thinking", "--router", "--subagents", "--explore-ranges", "--stable-tools", "--background", "--here", "--no-web"]);
+export const BOOL_FLAGS = new Set(["--trust-project", "--strict-mcp-config", "--no-mcp", "--trust-hooks", "--review", "--approval-reviewer", "--yes", "--json", "--no-memory", "--plans", "--cache", "--best-of-all", "--quarantine", "--keep-thinking", "--router", "--subagents", "--explore-ranges", "--stable-tools", "--early-handoff", "--background", "--here", "--no-web"]);
 
 export async function runHeadless(argv: string[]): Promise<number> {
   if (argv.includes("--help") || argv.includes("-h")) { console.log(HELP); return 0; }       // asking for help must never start a model run
@@ -187,10 +188,10 @@ export async function runHeadless(argv: string[]): Promise<number> {
     roles: wired.labels, tier: wired.model.card?.tier ?? null, router: !!cfg.router, subagents, verify: verify ?? null, memory: !noMemory, quarantine: !!(bool("--quarantine") || cfg.quarantine),
     harnessCard: harnessCard({ version: VERSION, model: { provider: cfg.server ? `server:${cfg.server}` : cfg.provider, id: cfg.model, tier: wired.model.card?.tier, window: contextWindow ?? null, profileSources: profSources }, roles: wired.labels, router: !!cfg.router, fallback: wired.labels.fallback,
       maxSteps: maxSteps ?? 40, maxTime: maxTime || null, maxTokens, off, toolChoice: toolChoice ?? "auto", textToolCalls: !!wired.model.card?.caps?.textToolCalls, thinkingBudget: thinkingBudget ?? null, keepThinking: !!keepThinking, subagents, plugins: loadedPlugins.plugins.map((p) => p.name ?? "plugin"),
-      sandbox: sandbox ?? null, sandboxEngine: cfg.sandboxEngine ?? null, quarantine: !!(bool("--quarantine") || cfg.quarantine), verify: verify ?? null, review: bool("--review"), approvalReviewer: bool("--approval-reviewer"), trace: !!tracer, memory: !noMemory, web: bool("--no-web") ? null : searchFor(cfg).engine }) }));
+      sandbox: sandbox ?? null, sandboxEngine: cfg.sandboxEngine ?? null, quarantine: !!(bool("--quarantine") || cfg.quarantine), verify: verify ?? null, review: bool("--review"), approvalReviewer: bool("--approval-reviewer"), earlyHandoff: bool("--early-handoff") || !!cfg.harness?.earlyHandoff, trace: !!tracer, memory: !noMemory, web: bool("--no-web") ? null : searchFor(cfg).engine }) }));
   const agent = createCodeAgent({
     web: bool("--no-web") ? false : searchFor(cfg),
-    advisor: nativeAdvisor(cfg) ? "native" : wired.advisor, ladder: wired.ladder, subagents, exploreRanges: bool("--explore-ranges") || cfg.exploreRanges || undefined, stableTools: bool("--stable-tools") || cfg.stableTools || undefined,
+    advisor: nativeAdvisor(cfg) ? "native" : wired.advisor, ladder: wired.ladder, subagents, exploreRanges: bool("--explore-ranges") || cfg.exploreRanges || undefined, stableTools: bool("--stable-tools") || cfg.stableTools || undefined, earlyHandoff: bool("--early-handoff") || cfg.harness?.earlyHandoff || undefined,
     dirs: addDirs.length ? () => addDirs : undefined,
     plans: bool("--plans") || cfg.plans || undefined,
     contextWindow,

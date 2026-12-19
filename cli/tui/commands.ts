@@ -491,7 +491,7 @@ export function buildCommands(): Cmd[] {
       }
       a.startEditing(n);
     } },
-    { name: "harness", help: "the agent loop's settings: guards on or off, step limit, no-progress limit, context budget", args: "[on|off <guard> · steps <n> · stagnation <n> · budget <chars> · rewrites on|off · reset]", run: async (a, arg) => {
+    { name: "harness", help: "the agent loop's settings: guards on or off, step limit, no-progress limit, context budget", args: "[on|off <guard> · steps <n> · stagnation <n> · budget <chars> · rewrites on|off · early on|off · reset]", run: async (a, arg) => {
       const h = { ...(a.cfg.harness ?? {}) }, words = arg.trim().split(/\s+/).filter(Boolean), save = (msg: string) => { a.cfg.harness = h; a.saveConfig(); a.buildAgent(); a.say(msg, dim); };
       const offSet = new Set(h.off ?? []), num = (v: string | undefined, min: number) => { const n = Number(String(v ?? "").replace(/k$/i, "000")); return Number.isFinite(n) && n >= min ? Math.round(n) : undefined; };
       if (words[0] === "on" || words[0] === "off") {
@@ -505,8 +505,9 @@ export function buildCommands(): Cmd[] {
         return void save(`${words[0] === "steps" ? "step limit" : words[0] === "stagnation" ? "no-progress limit" : "context budget"} → ${v}`);
       }
       if (words[0] === "rewrites") { h.governRewrites = words[1] === "on" || undefined; return void save(`cost-aware rewrites ${h.governRewrites ? "on" : "off"}`); }
+      if (words[0] === "early") { h.earlyHandoff = words[1] === "on" || undefined; return void save(`early handoff ${h.earlyHandoff ? "on" : "off"}`); }
       if (words[0] === "reset") { a.cfg.harness = undefined; a.saveConfig(); a.buildAgent(); return void a.say("harness settings back to the defaults", dim); }
-      if (words.length) return void a.say("usage: /harness [on|off <guard> · steps <n> · stagnation <n> · budget <chars> · rewrites on|off · reset]", red);
+      if (words.length) return void a.say("usage: /harness [on|off <guard> · steps <n> · stagnation <n> · budget <chars> · rewrites on|off · early on|off · reset]", red);
       for (;;) {                                                                    // no arguments: an interactive list, changed one item at a time
         const v = harnessView(a.cfg, a.profile.profile);
         const pick = await a.pick<string>("Harness   ● on   ○ off", [
@@ -515,11 +516,13 @@ export function buildCommands(): Cmd[] {
           { label: `No-progress limit: ${v.stagnationTurns}`, value: "n:stagnation", hint: "turns without measurable progress before it stops" },
           { label: `Context budget: ${v.contextBudget.toLocaleString()} characters`, value: "n:budget", hint: "when old tool output starts to be shortened (when no context window is known)" },
           { label: `${v.governRewrites ? "●" : "○"} Cost-aware rewrites`, value: "rewrites", hint: "shorten old output only when it saves more than the lost cache costs (not measured to help)" },
+          { label: `${v.earlyHandoff ? "●" : "○"} Early handoff`, value: "early", hint: "write the handoff note in the background from 70% full, so the run does not wait for it (not measured to help)" },
           { label: "Reset to the defaults", value: "reset" },
         ]);
         if (!pick) return;
         if (pick.startsWith("g:")) { const name = pick.slice(2), cur = v.guards.find((g) => g.name === name)!; await a.runCommand(`/harness ${cur.on ? "off" : "on"} ${name}`); continue; }
         if (pick === "rewrites") { await a.runCommand(`/harness rewrites ${v.governRewrites ? "off" : "on"}`); continue; }
+        if (pick === "early") { await a.runCommand(`/harness early ${v.earlyHandoff ? "off" : "on"}`); continue; }
         if (pick === "reset") { await a.runCommand("/harness reset"); continue; }
         const key = pick.slice(2), now = key === "steps" ? v.maxSteps : key === "stagnation" ? v.stagnationTurns : v.contextBudget;
         const typed = await a.askText(key === "steps" ? "Step limit" : key === "stagnation" ? "No-progress limit (turns)" : "Context budget (characters)", { initial: String(now) });

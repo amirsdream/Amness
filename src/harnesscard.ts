@@ -13,7 +13,7 @@ export type HarnessCardInput = {
   off?: Guard[]; toolChoice?: string; textToolCalls?: boolean; thinkingBudget?: number | null; keepThinking?: boolean;
   tools?: string[]; subagents?: boolean; plugins?: string[]; mcp?: number;
   sandbox?: string | null; sandboxEngine?: string | null; quarantine?: boolean; taint?: string;
-  verify?: string | null; review?: boolean; approvalReviewer?: boolean;
+  verify?: string | null; review?: boolean; approvalReviewer?: boolean; earlyHandoff?: boolean;
   trace?: boolean; memory?: boolean; /** the web_search engine, or null when the run had no web tools */ web?: string | null;
 };
 
@@ -21,7 +21,7 @@ export type HarnessCard = {
   version: string;
   execution: { model: string; provider: string; tier: string | null; roles: Record<string, string>; router: boolean; fallback: string | null; maxSteps: number; maxTime: number | null; maxTokens: number | null };
   tools: { offered: string[] | null; subagents: boolean; plugins: string[]; mcpServers: number; toolChoice: string; argumentRepair: boolean; textToolCalls: boolean; web: string | null };
-  context: { window: number | null; compaction: boolean; condense: boolean; pinRules: boolean; keepThinking: boolean; thinkingBudget: number | null; memory: boolean };
+  context: { window: number | null; compaction: boolean; condense: boolean; pinRules: boolean; keepThinking: boolean; thinkingBudget: number | null; memory: boolean; earlyHandoff: boolean };
   scheduling: { parallelReads: boolean; loopGuard: boolean; stuck: boolean; stagnation: boolean; wrapup: boolean; nudge: boolean };
   observability: { trace: boolean; events: "jsonl" };
   verification: { verify: string | null; ledger: boolean; coverage: boolean; audit: boolean; review: boolean };
@@ -35,7 +35,7 @@ export function harnessCard(i: HarnessCardInput): HarnessCard {
     version: i.version,
     execution: { model: i.model.id, provider: i.model.provider, tier: i.model.tier ?? null, roles: i.roles ?? {}, router: !!i.router, fallback: i.fallback ?? null, maxSteps: i.maxSteps ?? 40, maxTime: i.maxTime ?? null, maxTokens: i.maxTokens ?? null },
     tools: { offered: i.tools ?? null, subagents: !!i.subagents, plugins: i.plugins ?? [], mcpServers: i.mcp ?? 0, toolChoice: i.toolChoice ?? "auto", argumentRepair: on("argfix"), textToolCalls: !!i.textToolCalls, web: i.web ?? null },
-    context: { window: i.model.window ?? null, compaction: on("compact"), condense: on("condense"), pinRules: on("pin"), keepThinking: !!i.keepThinking, thinkingBudget: i.thinkingBudget ?? null, memory: i.memory !== false },
+    context: { window: i.model.window ?? null, compaction: on("compact"), condense: on("condense"), pinRules: on("pin"), keepThinking: !!i.keepThinking, thinkingBudget: i.thinkingBudget ?? null, memory: i.memory !== false, earlyHandoff: !!i.earlyHandoff },
     scheduling: { parallelReads: on("schedule"), loopGuard: on("loop"), stuck: on("stuck"), stagnation: on("stagnation"), wrapup: on("wrapup"), nudge: on("nudge") },
     observability: { trace: !!i.trace, events: "jsonl" },
     verification: { verify: i.verify ?? null, ledger: on("ledger"), coverage: on("coverage"), audit: on("audit"), review: !!i.review && on("review") },

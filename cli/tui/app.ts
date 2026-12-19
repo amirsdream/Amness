@@ -735,8 +735,8 @@ export class App {
     const run = traceRuns(v.lc.lines)[c.run]; if (!run || !run.models.length) return this.toast("this chat's run has no recorded model replies to replay", "warn");
     this.toast(`replaying chat ${c.n} with the current harness…`);
     try {
-      const { off, maxSteps, stagnationTurns, contextBudget, governRewrites } = this.harnessOptions() as Partial<Options>;
-      const rep = await replayRun(run, { off, maxSteps, stagnationTurns, contextBudget, governRewrites });
+      const { off, maxSteps, stagnationTurns, contextBudget, governRewrites, earlyHandoff } = this.harnessOptions() as Partial<Options>;
+      const rep = await replayRun(run, { off, maxSteps, stagnationTurns, contextBudget, governRewrites, earlyHandoff });
       const head: TraceLine = { t: new Date().toISOString(), ms: 0, kind: "replay", same: rep.same, detail: formatReplay([{ ...rep, run: c.n }]) };
       const chat: TraceLine = { t: head.t, ms: 0, kind: "chat", text: c.title };
       this.openAdvancedLines([head, chat, ...rep.lines], `replay of chat ${c.n}: ${rep.same ? "same as recorded" : `${rep.onlyRecorded.length + rep.onlyReplayed.length} difference(s)`}`);
@@ -868,7 +868,7 @@ export class App {
       case "takeover": { const what = `${e.role} on ${e.model} failed: ${one(e.reason, 80)}; the main agent takes over${e.count >= 2 ? ` (${e.role} now runs on the main model)` : ""}`; this.stepNow().notes.push(what); this.notify("info", what, [dim(`  ↩ ${what}`)]); break; }
       case "repair": { const what = e.fixed ? "corrected a tool call" : "malformed tool call sent back"; this.stepNow().notes.push(`${what}: ` + one(e.detail, 100)); this.notify("info", `${what}: ${one(e.detail, 200)}`, [dim(`  ⚒ ${what}: ${one(e.detail, w - 30)}`)]); break; }
       case "loop": this.stepNow().notes.push("loop guard: " + one(e.detail, 100)); this.notify("info", "blocked a repeated identical call", [dim("  ∞ blocked a repeated identical call")]); break;
-      case "rollover": this.notify("info", "context getting large: continued from a handoff note", [magenta("  ⟳ ") + dim("context getting large: continued from a handoff note")]); break;
+      case "rollover": { const t = `context getting large: continued from a handoff note${e.early ? " (written early, in the background)" : ""}`; this.notify("info", t, [magenta("  ⟳ ") + dim(t)]); break; }
       case "budget": if (sub) break; if (/exhausted/.test(e.detail)) this.notify("error", e.detail, ["", `  ${red("$")} ${e.detail}`]); else this.notify("warn", `${e.detail}: writing a final report`, [dim(`  $ ${e.detail}: writing a final report`)]); break;
       case "aborted": this.notify("warn", "interrupted. Your progress is kept; send a message to continue.", ["", `  ${yellow("⏹")} ${dim("interrupted. Your progress is kept; send a message to continue.")}`]); break;
       case "steer": case "tools": break;
@@ -1285,7 +1285,7 @@ export class App {
   harnessOptions() {
     const p = this.profileOptions(), v = harnessView(this.cfg, { off: p.off, maxSteps: p.maxSteps, stagnationTurns: p.stagnationTurns }), h = this.cfg.harness ?? {};
     const off = v.guards.filter((g) => !g.on).map((g) => g.name) as Guard[];
-    return { ...p, ...(off.length && { off }), maxSteps: v.maxSteps, stagnationTurns: v.stagnationTurns, ...(h.contextBudget && { contextBudget: h.contextBudget }), ...(h.governRewrites && { governRewrites: true }) };
+    return { ...p, ...(off.length && { off }), maxSteps: v.maxSteps, stagnationTurns: v.stagnationTurns, ...(h.contextBudget && { contextBudget: h.contextBudget }), ...(h.governRewrites && { governRewrites: true }), ...(h.earlyHandoff && { earlyHandoff: true }) };
   }
   private profileOptions(): { off?: Guard[]; stagnationTurns?: number; maxSteps?: number } {
     try { this.profile = loadProfile(this.cwd, this.cfg.model); } catch (e) { this.profile = { profile: {}, sources: [] }; this.note(`profile ignored: ${(e as Error).message}`); }

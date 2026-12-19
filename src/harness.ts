@@ -146,7 +146,8 @@ export type Event =
   | { kind: "takeover"; role: string; model: string; reason: string; count: number }
   | { kind: "edit"; path: string; created: boolean; added: number; removed: number; diff: string; /** File content before the edit (null = it did not exist); lets a UI offer undo. */ before?: string | null }
   | { kind: "turn"; step: number; tokens: number; prompt: number; completion: number; cached: number; reasoning: number }
-  | { kind: "rollover"; detail: string }
+  /** The history was replaced by a handoff note. `early`: the note was written in the background before it was needed (`earlyHandoff`). */
+  | { kind: "rollover"; detail: string; early?: boolean }
   | { kind: "plan"; detail: string }
   | { kind: "skill"; name: string }
   /** Context that was shrunk without losing anything current (chars; roughly 4 per token). */
@@ -346,6 +347,8 @@ export type Options = {
   ledger?: { onEdit(e: { path: string; added: number; removed: number; created: boolean; diff?: string }): void; onCommand(cmd: string, result: string): void; check(summary: string, o?: { gated?: boolean }): string[]; audit(task: string): { changed: string[]; testsAfterLastEdit: boolean | undefined; notes: string[] } };
   /** Model for the handoff note written when the context rolls over (often a cheaper one). Default: `model`. */
   compactModel?: Model;
+  /** Write the handoff note in the background once the context passes 70% of the window, so the run does not stop to wait for it at 90%. The messages written after the note was started are kept word for word. Window-aware runs only (`contextWindow`). Default off: not measured. */
+  earlyHandoff?: boolean;
   /** Emit `run` and `model` events with full message content, so a trace can be replayed later (see `replay`). Larger traces; off unless asked. */
   record?: boolean | (() => boolean);
   /** Lifecycle hooks (see `Hooks`). PreToolUse can block or rewrite a call, PostToolUse can add context to a result, Stop can reject a finish, PreCompact can veto trimming. */
@@ -394,8 +397,8 @@ export function handoffSeed(msgs: Message[], note: string, pin: ((userTexts: str
 }
 
 /** Ask the model to summarise the transcript so far. Tool specs are passed because some APIs require them when history contains tool calls. */
-export async function makeHandoff(model: Model, specs: ToolSpec[], msgs: Message[], budget?: Budget): Promise<string> {
-  const t0 = Date.now(), m = await model([...msgs, { role: "user", content: HANDOFF_PROMPT }], specs);
+export async function makeHandoff(model: Model, specs: ToolSpec[], msgs: Message[], budget?: Budget, signal?: AbortSignal): Promise<string> {
+  const t0 = Date.now(), m = await model([...msgs, { role: "user", content: HANDOFF_PROMPT }], specs, ...(signal ? [{ signal }] : []));
   budget?.add(m, model.card, Date.now() - t0);
   return (m.content ?? "").trim() || "(no handoff was produced; inspect the workspace to see what has been done)";
 }
@@ -640,7 +643,10 @@ export function createHarness(o: Options) {
       sinceRewrite = 0; return before - chars(msgs);
     };
     let allowNow: Set<string> | undefined, thenNext: string | undefined, budgetTier = 0, readStreak = 0, lastCost = 0, stepCost = 0, sent: PrefixSig | undefined, ingress = 0, nudges = 0, tokens = 0, shown = "", lastPrompt = 0, failStreak = 0, warned = false, reflected = false, win = (typeof o.contextWindow === "function" ? o.contextWindow() : o.contextWindow) ?? windowOf(o.model), recoveries = 0, calib = 1;
-    const end = (text: string, finished: boolean, steps: number, stopped?: RunResult["stopped"]): RunResult => ({ text, finished, steps, messages: msgs, stopped, tokens });
+    /** A handoff note being written in the background (`earlyHandoff`): from a copy of the history as it was when `mark` was its newest message. */
+    let early: { mark: Message; ac: AbortController; note: Promise<string | undefined> } | undefined;
+    const dropEarly = () => { early?.ac.abort(); early = undefined; };
+    const end = (text: string, finished: boolean, steps: number, stopped?: RunResult["stopped"]): RunResult => { dropEarly(); return { text, finished, steps, messages: msgs, stopped, tokens }; };
 
     /** Tokens a request may use: the window minus room for the reply. */
     let ceiling: { reported: number; est: number } | undefined, truncWarned = false;
@@ -648,21 +654,49 @@ export function createHarness(o: Options) {
     const usable = () => usableOf(win ?? 0);   // a 1M window is not a reason to carry 800k tokens: long contexts cost money and blur the model
     /** Size cap for one tool result entering the transcript: a small window cannot afford 6000 characters per call. */
     const entryCap = () => (win ? Math.max(1200, Math.min(12_000, Math.round(win * 0.07 * 3.5))) : 6000);   // 12,000 characters from a 49k window up: a 6 KB file with line numbers is not cut
-    /** Replace the conversation by a handoff note. The request that asks for the note must itself fit, so it is made from a shrunk copy. */
-    const roll = async (specs: ToolSpec[]) => {
-      let note = "";
+    /** Ask for a handoff note about `src`. The request must itself fit, so it is made from a shrunk copy. */
+    const writeNote = async (src: Message[], specs: ToolSpec[], signal?: AbortSignal): Promise<string> => {
       // The note is written by the compact model when there is one: size the request for its window if that is smaller (a local compactor behind a large hosted model).
       const cw = o.compactModel ? windowOf(o.compactModel) : undefined, hw = cw && win ? Math.min(cw, win) : cw ?? win;
       for (let tries = 0; ; tries++) {
-        const req = hw ? msgs.map((x) => ({ ...x })) : msgs;
+        const req = hw ? src.map((x) => ({ ...x })) : src;
         if (hw) fit(req, specs, Math.max(256, (usableOf(hw) - estimateTokens([{ role: "user", content: HANDOFF_PROMPT }]) * calib - Math.round(hw * 0.12)) / calib / 2 ** tries), Math.round((hw * 0.1) / calib / 2 ** tries), true);
-        try { note = await makeHandoff(o.compactModel ?? o.model, specs, req, o.budget); break; }
-        catch (e) { if (!isOverflow(e) || sig()?.aborted) throw e; if (tries >= 2) { note = mechanicalNote(msgs); break; } }   // the request for the note was itself too big: ask again with less, then write the note ourselves
+        try { return await makeHandoff(o.compactModel ?? o.model, specs, req, o.budget, signal); }
+        catch (e) { if (!isOverflow(e) || sig()?.aborted || signal?.aborted) throw e; if (tries >= 2) return mechanicalNote(src); }   // the request for the note was itself too big: ask again with less, then write the note ourselves
       }
-      const last = msgs[msgs.length - 1], pending = msgs.length > 2 && last.role === "user" ? { ...last } : undefined;   // the question the user just asked (a handoff at the start of a chat turn) is kept word for word, not left to the note
-      msgs.splice(1, msgs.length, { role: "user", content: handoffSeed(msgs, note, off.has("pin") ? null : o.pin ?? pinRules) }, ...(pending ? [pending] : []));
+    };
+    /** Continue from `note`: the first message, the note and the pinned rules in one user message, then `tail` (messages kept word for word). */
+    const seedWith = (note: string, tail: Message[], early?: boolean) => {
+      msgs.splice(1, msgs.length, { role: "user", content: handoffSeed(msgs, note, off.has("pin") ? null : o.pin ?? pinRules) }, ...tail);
       seen.clear(); nudges = 0; lastPrompt = 0;
-      o.onHandoff?.(note); emit({ kind: "rollover", detail: note.slice(0, 200) });
+      o.onHandoff?.(note); emit({ kind: "rollover", detail: (early ? `prepared early; ${tail.length} newer message(s) kept word for word. ` : "") + note.slice(0, 200), ...(early && { early: true }) });
+    };
+    /** Replace the conversation by a handoff note, waiting for the model to write it. */
+    const roll = async (specs: ToolSpec[]) => {
+      dropEarly();
+      const note = await writeNote(msgs, specs);
+      const last = msgs[msgs.length - 1], pending = msgs.length > 2 && last.role === "user" ? { ...last } : undefined;   // the question the user just asked (a handoff at the start of a chat turn) is kept word for word, not left to the note
+      seedWith(note, pending ? [pending] : []);
+    };
+    /** Start writing the note in the background from a copy of the history now; the loop goes on without waiting (after APEC, CompactionBench, and arXiv 2605.23296). */
+    const startEarly = (specs: ToolSpec[]) => {
+      const ac = new AbortController(), s = sig(); let snap: Message[];
+      try { snap = structuredClone(msgs); } catch { return; }                                          // something in the history cannot be copied: hand off the old way
+      if (s?.aborted) return; s?.addEventListener("abort", () => ac.abort(), { once: true });
+      early = { mark: msgs[msgs.length - 1], ac, note: writeNote(snap, specs, ac.signal).catch(() => undefined) };   // a failed note is undefined: the handoff then runs the old way
+    };
+    /** At the handoff point: the early note plus every message since its copy was made, word for word. The old blocking handoff when the note failed, its history is gone, or it would not make enough room. */
+    const useEarly = async (specs: ToolSpec[]) => {
+      const e = early!; early = undefined;
+      const note = await e.note, at = msgs.lastIndexOf(e.mark);
+      if (sig()?.aborted) return;
+      if (note === undefined || at < 0) return roll(specs);
+      let from = at + 1;
+      while (from > 1 && msgs[from]?.role === "tool") from--;                                          // never start on a tool result: keep it with the call that made it
+      if (from >= msgs.length && msgs.length > 2 && msgs[msgs.length - 1].role === "user") from = msgs.length - 1;   // the question the user just asked stays word for word, as in the blocking handoff
+      const tail = msgs.slice(from), next: Message[] = [msgs[0], { role: "user", content: handoffSeed(msgs, note, off.has("pin") ? null : o.pin ?? pinRules) }, ...tail];
+      if (estimateTokens(next, specs) * calib > usable() * 0.7) return roll(specs);                    // too much was said since the copy: keeping it word for word would not make room
+      seedWith(note, tail, true);
     };
 
     const resumed = !!opts.resume && opts.resume.length > 2;   // continuing a conversation: the history may already be too big before the first call
@@ -703,8 +737,11 @@ export function createHarness(o: Options) {
           const saved = rewrite(step, est > usable() * 0.88, (xs) => { supersede(xs, 6, (n) => reg.get(n)?.readOnly === true); stages = fit(xs, specs, (usable() * 0.55) / calib, (usable() * 0.15) / calib).stages; });         // close to the window the room matters more than the cache
           if (saved > 0) emit({ kind: "trim", saved, what: stages.join(", ") || "stale tool output" });
           est = estimateTokens(msgs, specs) * calib;
+          if (early && est < usable() * 0.7) dropEarly();                                              // the shrink made room: the early note is not needed now (a new one starts at 70% again)
         }
-        if ((step > 0 || resumed) && est > usable() * 0.9) await roll(specs);   // a chat turn that only answers is one step (step 0): without `resumed` a long chat of short answers would never hand off
+        if (early && !msgs.includes(early.mark)) dropEarly();                                          // the history it was written from is gone (another handoff, a rewrite that replaced messages)
+        if ((step > 0 || resumed) && est > usable() * 0.9) await (early ? useEarly(specs) : roll(specs));   // a chat turn that only answers is one step (step 0): without `resumed` a long chat of short answers would never hand off
+        else if (o.earlyHandoff && !early && (step > 0 || resumed) && est > usable() * 0.7) startEarly(specs);
       } else if (r && (step > 0 || resumed) && (lastPrompt >= (r.afterTokens ?? Infinity) || size >= (r.afterChars ?? Infinity))) await roll(specs);
       if (!off.has("wrapup") && !warned && max > 6 && step === max - 3) {
         warned = true; emit({ kind: "nudge", detail: "step limit near" });
