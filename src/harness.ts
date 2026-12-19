@@ -613,6 +613,11 @@ export function createHarness(o: Options) {
     return { prompt: m.usage?.prompt_tokens ?? 0, cached: m.usage?.cached_tokens ?? 0 };
   }
 
+  /**
+   * What the provider's context editing cleared in the last reply. The API keeps no state: every request after the trigger clears the old results again
+   * and reports the whole amount, so only growth is new (a drop means the history was rewritten, so the count starts over).
+   */
+  let serverCleared = { uses: 0, tokens: 0 };
   /** Agent loop. Resolves with the model's final answer (`finish` summary or accepted plain-text reply). */
   async function run(task: string, opts: { resume?: Message[] } = {}): Promise<RunResult> {
     const msgs: Message[] = opts.resume ? [...opts.resume] : [{ role: "system", content: o.system ?? DEFAULT_SYSTEM }, { role: "user", content: task }];
@@ -856,7 +861,9 @@ export function createHarness(o: Options) {
         turnCalls.push({ name: sc.name, args: sc.args, result: sc.result });
         const flat = `${sc.result} ${sc.seen ?? ""}`.replace(/\s+/g, " ").toLowerCase(); if (poolSize < 400_000) { untrustedPool.push({ source: `${sc.name} (provider)`, text: flat }); poolSize += flat.length; }
       }
-      if (m.cleared?.uses) emit({ kind: "trim", saved: m.cleared.tokens * 4, what: `provider cleared ${m.cleared.uses} old tool result${m.cleared.uses === 1 ? "" : "s"} (context editing, ~${m.cleared.tokens} tokens)` });
+      const cl = m.cleared ?? { uses: 0, tokens: 0 }, newUses = cl.uses - serverCleared.uses, newTokens = Math.max(0, cl.tokens - serverCleared.tokens);
+      if (newUses > 0) emit({ kind: "trim", saved: newTokens * 4, what: `provider cleared ${newUses} more old tool result${newUses === 1 ? "" : "s"} (context editing, ~${newTokens} tokens; ${cl.uses} cleared in all)` });
+      serverCleared = cl;
       if (m.content?.trim()) emit({ kind: "assistant", text: m.content, streamed });
       msgs.push({ role: "assistant", content: m.content ?? null, ...(m.tool_calls?.length && { tool_calls: m.tool_calls }), ...(m.raw !== undefined && { raw: m.raw }) });
       if (!m.tool_calls?.length) {

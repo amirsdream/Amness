@@ -99,11 +99,41 @@ test("the agent shows the provider's searches as web_search tool calls and the s
   const start = events.find((e) => e.kind === "toolstart") as any, done = events.find((e) => e.kind === "tool") as any;
   assert.equal(start.name, "web_search"); assert.equal(start.id, "srvtoolu_1"); assert.deepEqual(JSON.parse(start.args), { query: "node 26 release date" });
   assert.equal(done.id, "srvtoolu_1"); assert.match(done.result, /Node\.js blog/);
-  assert.ok(events.some((e) => e.kind === "trim" && /provider cleared 2 old tool results/.test(e.what)));
+  assert.ok(events.some((e) => e.kind === "trim" && /provider cleared 2 more old tool results/.test(e.what)));
   const g = fakeClient(resp([{ type: "text", text: "ok" }]), resp([{ type: "text", text: "ok" }]));
   await createCodeAgent({ model: anthropic({ client: g.client }), cwd: d, chat: true, web: search, memory: false, guidance: false, index: false, toolPicks: () => ({ off: ["web_search"] }), permissions: { mode: () => "yolo" } }).run("hi there, search something");
   assert.ok(!g.reqs[0].req.tools.some((t: any) => t.name === "web_search"), "turned off in /tools: neither ours nor Claude's");
   assert.ok(g.reqs[0].req.tools.some((t: any) => t.name === "fetch_url"));
+});
+
+test("Claude context editing: the API reports the whole clearing again on every request, so only growth shows as a trim", async () => {
+  const d = mkdtempSync(join(tmpdir(), "amness-ce-")); writeFileSync(join(d, "a.txt"), "x\n");
+  const cleared = (uses: number, tokens: number) => ({ context_management: { applied_edits: [{ type: "clear_tool_uses_20250919", cleared_tool_uses: uses, cleared_input_tokens: tokens }] } });
+  const read = (id: string) => ({ type: "tool_use", id, name: "read_file", input: { path: "a.txt" } });
+  const f = fakeClient(resp([read("t1")], cleared(3, 6000)), resp([read("t2")], cleared(3, 6000)), resp([read("t3")], cleared(5, 9000)), resp([{ type: "text", text: "Done." }], cleared(5, 9000)), resp([{ type: "text", text: "Done." }]));
+  const events: Event[] = [];
+  await createCodeAgent({ model: anthropic({ client: f.client, clearToolUses: { at: 10_000 } }), cwd: d, chat: true, web: false, memory: false, guidance: false, index: false, onEvent: (e) => events.push(e), permissions: { mode: () => "yolo" } }).run("read a.txt three times");
+  const trims = events.filter((e) => e.kind === "trim" && /provider cleared/.test((e as any).what)) as any[];
+  assert.equal(trims.length, 2, "3 cleared, then the same 3 again (no event), then 5 (2 more)");
+  assert.match(trims[0].what, /cleared 3 more old tool results .*~6000 tokens; 3 cleared in all/); assert.equal(trims[0].saved, 24000);
+  assert.match(trims[1].what, /cleared 2 more old tool results .*~3000 tokens; 5 cleared in all/); assert.equal(trims[1].saved, 12000);
+});
+
+test("Claude context editing refused (400, a gateway without the beta): said once, sent without it from then on; other 400s are not swallowed", async () => {
+  const refused = Object.assign(new Error('400 {"type":"error","error":{"type":"invalid_request_error","message":"context_management: Extra inputs are not permitted"}}'), { status: 400 });
+  const f = fakeClient(refused, resp([{ type: "text", text: "a" }]), resp([{ type: "text", text: "b" }]));
+  const model = anthropic({ client: f.client, model: "claude-haiku-4-5", clearToolUses: { at: 10_000 } });
+  assert.equal((await model([{ role: "user", content: "U" }], [spec("read_file")])).content, "a");
+  assert.ok(f.reqs[0].req.context_management); assert.equal(f.reqs[1].req.context_management, undefined); assert.equal(f.reqs[1].via, "plain", "no beta left to send");
+  await model([{ role: "user", content: "U" }], [spec("read_file")]);
+  assert.equal(f.reqs[2].req.context_management, undefined, "remembered");
+  // a bad tool version: the search fallback catches it, context editing stays on
+  const badTool = Object.assign(new Error("400 tools.1: Input tag 'web_search_20250305' found using 'type' does not match any of the expected tags"), { status: 400 });
+  const g = fakeClient(badTool, resp([{ type: "text", text: "ok" }]));
+  await anthropic({ client: g.client, clearToolUses: { at: 10_000 } })([{ role: "user", content: "U" }], [spec("web_search")]);
+  assert.ok(g.reqs[1].req.tools[0].input_schema); assert.ok(g.reqs[1].req.context_management);
+  const h = fakeClient(Object.assign(new Error("400 messages: roles must alternate"), { status: 400 }));
+  await assert.rejects(anthropic({ client: h.client, clearToolUses: { at: 10_000 } })([{ role: "user", content: "U" }], []), /alternate/);
 });
 
 // ------------------------------------------------------------------ OpenAI Responses
