@@ -1,5 +1,5 @@
 import { anthropic, effortsFor, gateFor, openai, rateLimited, type Model } from "../src/index.ts";
-import { PROVIDERS, type Config } from "./config.ts";
+import { PROVIDERS, providerSearch, type Config } from "./config.ts";
 
 /** One place for the UI to hear about rate limits, whichever model object hit them. */
 let waitListener: ((ms: number, attempt: number, concurrency: number) => void) | undefined;
@@ -15,9 +15,9 @@ export function createModel(cfg: Config, retries?: number, o: { cacheKey?: strin
 }
 function rawModel(cfg: Config, retries: number | undefined, o: { cacheKey?: string }): Model {
   return cfg.provider === "anthropic"
-    ? anthropic({ model: cfg.model, apiKey: cfg.apiKey, taskBudget: cfg.taskBudget, advisor: nativeAdvisor(cfg), effort: cfg.effort && !["none", "minimal"].includes(cfg.effort) ? (cfg.effort as "low" | "medium" | "high" | "xhigh" | "max") : undefined, baseUrl: cfg.baseUrl === PROVIDERS.anthropic.baseUrl ? undefined : cfg.baseUrl })
+    ? anthropic({ model: cfg.model, apiKey: cfg.apiKey, taskBudget: cfg.taskBudget, advisor: nativeAdvisor(cfg), webSearch: providerSearch(cfg) === "anthropic", ...(cfg.clearToolsAt && { clearToolUses: { at: cfg.clearToolsAt } }), effort: cfg.effort && !["none", "minimal"].includes(cfg.effort) ? (cfg.effort as "low" | "medium" | "high" | "xhigh" | "max") : undefined, baseUrl: cfg.baseUrl === PROVIDERS.anthropic.baseUrl ? undefined : cfg.baseUrl })
     : openai({
-      model: cfg.model, apiKey: cfg.apiKey, baseUrl: cfg.baseUrl, retries, api: cfg.api, promptCacheKey: o.cacheKey, compactAt: cfg.compactAt, externalRetry: true,
+      model: cfg.model, apiKey: cfg.apiKey, baseUrl: cfg.baseUrl, retries, api: cfg.api, promptCacheKey: o.cacheKey, compactAt: cfg.compactAt, externalRetry: true, webSearch: providerSearch(cfg) === "openai",
       effort: cfg.effort && effortsFor(cfg.model).includes(cfg.effort) ? cfg.effort : undefined,        // a value this model does not accept is never sent
     });
 }

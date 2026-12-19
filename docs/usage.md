@@ -548,6 +548,7 @@ Put these in `~/.amness/config.json`. See [Budgets and subagents](budgets.md). `
 |---|---|
 | `"taskBudget": 150000` | Claude's own budget countdown. The minimum is 20,000. It works on supported models only. |
 | `"compactAt": 150000` | OpenAI Responses server-side compaction. |
+| `"clearToolsAt": 100000` | Claude only: past this many tokens, the API clears the oldest tool results on its side (context editing, beta). Off when unset. |
 | `"maxConcurrent": 4` | The most model requests in flight at once (lead agent and subagents). Lower it if your provider returns rate-limit errors often. See [Rate limits](budgets.md#rate-limits-requests-and-tokens-per-minute). |
 
 ## Pictures and other options
