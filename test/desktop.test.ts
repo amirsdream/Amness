@@ -87,6 +87,27 @@ test("desktop: every terminal command works, its output arrives in colour, and c
   } finally { await d.close(); }
 });
 
+test("desktop: /web shows the engine, the tool states and the keys to add as a window; /web test runs one search with the same engine", async () => {
+  const d = await boot([], undefined, { cfg: { tools: { off: ["web_search"] } } });
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("duckduckgo")) return new Response("<html>anomaly-modal</html>", { status: 202 });
+    if (url.includes("api.stackexchange.com")) return Response.json({ items: [{ title: "Node &amp; fetch", link: "https://stackoverflow.com/q/1" }] });
+    if (url.includes("wikipedia.org") || url.includes("api.github.com")) return new Response("down", { status: 503 });
+    return real(input, init);
+  }) as typeof fetch;
+  try {
+    await d.api("/api/send", { text: "/web" });
+    const lines = async (title: string) => { assert.ok(await d.until(() => d.events.some((e) => e.type === "dialog" && e.dialog.title === title))); const dl = d.events.findLast((e) => e.type === "dialog" && e.dialog.title === title).dialog; await d.api("/api/dialog", { id: dl.id, value: null }); return dl.lines.join("\n").replace(/\x1b\[[\d;]*m/g, ""); };
+    const web = await lines("Web search");
+    assert.match(web, /engine\s+DuckDuckGo/); assert.match(web, /web_search\s+off/); assert.match(web, /fetch_url\s+on/); assert.match(web, /\/set braveKey <key>/);
+    await d.api("/api/send", { text: "/web test node fetch" });
+    const found = await lines("Web search: node fetch");
+    assert.match(found, /\[Stack Overflow\] Node & fetch/); assert.match(found, /DuckDuckGo is blocking automated searches/);
+  } finally { globalThis.fetch = real; await d.close(); }
+});
+
 test("desktop: a picker dialog (/model) is answered with an item; declining an approval asks what to do instead, through the same dialogs", async () => {
   const seen: Message[][] = [];
   const d = await boot([call("sh", { cmd: "rm -rf build" }), say("ok, I will not")]);

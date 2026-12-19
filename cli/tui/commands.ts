@@ -12,7 +12,7 @@ import { homedir } from "node:os";
 import { approveDraft, fetchSource, inspectSource, installSkills, listDrafts, rejectDraft, scaffoldSkill, trashSkill } from "../../src/index.ts";
 import { canonicalResource, collectFiles, connectMcp, effortsFor, loadMcp, oauthLogin, readBundle, writeBundle, type Bundle } from "../../src/index.ts";
 import { addServer as addMcpServer, mcpEntries, oauthStore, removeServer as removeMcpServer, setDisabled, SCOPE_TEXT, type FileScope } from "../mcpconfig.ts";
-import { CLAUDE_MODELS, OPENAI_MODELS, PROVIDERS, connections, forgetServer, keyFor, serverKey, serverName, storeKey, useServer, type Connection, type Layer, type ProviderId, type Server } from "../config.ts";
+import { CLAUDE_MODELS, OPENAI_MODELS, PROVIDERS, connections, forgetServer, keyFor, searchFor, serverKey, serverName, storeKey, useServer, type Connection, type Layer, type ProviderId, type Server } from "../config.ts";
 import { noStore, where } from "../keystore.ts";
 import { fetchModels, prefixCacheRate } from "../models.ts";
 import { argOptions } from "./argcomplete.ts";
@@ -31,6 +31,10 @@ import { tokenBlocks } from "./tokens.ts";
 import type { ReportBlock } from "./report.ts";
 import { THEMES, getTheme, themeNames } from "./themes.ts";
 import { helpLines, renderDiff, toolCall, todoList } from "./view.ts";
+
+/** Engines that need no key: DuckDuckGo (with the open sources when it blocks) and the open sources alone. */
+const KEYLESS_ENGINES = new Set(["duckduckgo", "open"]);
+const engineLabel = (e: string) => (e === "duckduckgo" ? "DuckDuckGo (no key; Stack Overflow, Wikipedia and GitHub when it blocks)" : e === "open" ? "Stack Overflow, Wikipedia and GitHub (no key)" : e === "searxng" ? "your SearXNG server" : e[0].toUpperCase() + e.slice(1));
 
 /** What /inspect (and the header chip, and the desktop's Inspect menu) lists: views of the session as it is now. Managing tools, plugins, MCP servers, skills, hooks, rules and memory is in /settings (the desktop's Preferences). */
 export const INSPECT: { label: string; cmd: string; tip: string }[] = [
@@ -775,6 +779,31 @@ export function buildCommands(): Cmd[] {
       if (!SANDBOX_MODES.includes(arg as SandboxMode)) return void a.say("usage: /sandbox off | workspace | strict", red);
       if (arg !== "off" && !kind) return void a.say(`cannot turn the sandbox on: ${sandboxHelp()}`, red);
       a.cfg.sandbox = arg as SandboxMode; a.saveConfig(); a.say(`sandbox ${arg}${arg === "strict" ? dim("  (commands that need the network, like npm install, will fail)") : ""}`, dim);
+    } },
+    { name: "web", help: "web search: the engine in use, whether web_search and fetch_url are on, how to get better results; test runs one search", args: "[test <query>]", live: true, run: async (a, arg) => {
+      const words = arg.trim().split(/\s+/).filter(Boolean), search = searchFor(a.cfg), engine = engineLabel(search.engine);
+      if (words[0] === "test") {
+        const q = words.slice(1).join(" ");
+        if (!q) return void a.say("usage: /web test <query>, for example /web test node fetch timeout", red);
+        a.note(`searching with ${engine}…`, 60_000);
+        try {
+          const hits = await search(q, 6); a.noticeUntil = 0;
+          return void a.report(`Web search: ${q}`, [{ kind: "kv", rows: [{ key: "engine", value: engine }, { key: "results", value: String(hits.filter((h) => h.url).length) }] },
+            ...hits.filter((h) => !h.url).map((h) => ({ kind: "text" as const, text: h.title.replace(/^\(|\)$/g, ""), tone: "warn" as const })),
+            { kind: "list", items: hits.filter((h) => h.url).map((h) => ({ label: h.title, detail: `${h.url}${h.snippet ? `\n${h.snippet}` : ""}`, tone: "ok" as const })), empty: "no results; try other words" }]);
+        } catch (e) { a.noticeUntil = 0; return void a.say(`web search failed: ${(e as Error).message}`, red); }
+      }
+      if (words.length) return void a.say("usage: /web · /web test <query>", red);
+      const groups = a.toolGroups(), state = (name: string) => groups.flatMap((g) => g.tools).find((t) => t.name === name)?.state;
+      const tool = (name: string) => { const s = state(name); return { key: name, value: s === "on" ? "on" : s === "demand" ? "on demand" : s === "off" ? "off" : "not available", tone: s === "off" || !s ? "warn" as const : "ok" as const, hint: s === "off" ? "/tools turns it on" : undefined }; };
+      a.report("Web search", [
+        { kind: "kv", rows: [{ key: "engine", value: engine, tone: KEYLESS_ENGINES.has(search.engine) ? "warn" as const : "ok" as const, hint: a.cfg.webSearch && a.cfg.webSearch !== "auto" && a.cfg.webSearch !== search.engine ? `you chose ${a.cfg.webSearch}, but it has no ${a.cfg.webSearch === "searxng" ? "address" : "key"} yet` : undefined }, tool("web_search"), tool("fetch_url")] },
+        { kind: "list", title: "Better search (no key is needed, but these give more and steadier results)", items: [
+          { label: "Brave (free key)", detail: "get a key at api-dashboard.search.brave.com, then /set braveKey <key>", tone: a.cfg.braveKey ? "ok" as const : "muted" as const, badge: a.cfg.braveKey ? "key set" : undefined },
+          { label: "Tavily (built for agents)", detail: "get a key at tavily.com, then /set tavilyKey <key>", tone: a.cfg.tavilyKey ? "ok" as const : "muted" as const, badge: a.cfg.tavilyKey ? "key set" : undefined },
+          { label: "Your own SearXNG server (no key, on your network)", detail: "/set searxngUrl http://<host>:8080 (its settings.yml must allow the json format)", tone: a.cfg.searxngUrl ? "ok" as const : "muted" as const, badge: a.cfg.searxngUrl ? "set" : undefined },
+        ] },
+        { kind: "note", text: "/web test <query> runs one search · /set webSearch <engine> picks one · /tools turns the tools on or off" }]);
     } },
     { name: "agents", help: "custom subagents (.amness/agents/*.md, .claude/agents/*.md) available to the task tool", live: true, run: (a) => {
       const l = a.agent.agents ?? [], w = a.agent.agentWarnings ?? [];
