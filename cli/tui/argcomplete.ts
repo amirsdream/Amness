@@ -79,7 +79,7 @@ export function argOptions(a: App, cmd: string, words: string[]): ArgResult {
       if (words.length === 1 && words[0] === "add") return { options: [], open: true };
       return ok([]);
     }
-    case "mcp": return first ? ok([{ value: "browse", hint: "find and add tools" }, ...["list", "add", "remove", "enable", "disable", "reconnect", "tools", "approve", "login", "logout", "off"].map((value) => ({ value }))]) : ok((a.mcpHub?.rows() ?? []).map((r) => ({ value: r.name, hint: r.status })));
+    case "mcp": return first ? ok([{ value: "browse", detail: "find and add tools" }, ...["list", "add", "remove", "enable", "disable", "reconnect", "tools", "approve", "login", "logout", "off"].map((value) => ({ value }))]) : ok((a.mcpHub?.rows() ?? []).map((r) => ({ value: r.name, hint: r.status })));
     case "budget": return first ? { options: opts(["100k"], ["300k", "the default"], ["500k"], ["1m"], ["2m"]), open: true } : ok([]);
     case "check": case "verify": return first ? { options: [{ value: "off", detail: "switch it off" }], open: true } : ok([]);
     default: return ok([]);
