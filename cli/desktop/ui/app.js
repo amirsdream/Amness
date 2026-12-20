@@ -601,7 +601,8 @@ function renderPanel() {
   if (d.procs?.length) out.push(sec("Background", String(d.procs.length), ...d.procs.map((p) => h("div", { class: "proc" }, h("span", { class: `dot ${p.status === "running" ? "on" : ""}` }), h("span", { class: "mono", text: p.name }), h("span", { class: "faint", text: `${p.status} · ${p.secs}s` })))));
   if (d.skills?.length) { const used = d.skills.filter((x) => x.uses > 0).length; out.push(sec("Skills", `${used ? used + " used · " : ""}${d.skills.length}`, h("div", { class: "chips" }, d.skills.map((x) => h("button", { class: `chip-s ${x.uses ? "on" : x.off ? "off" : ""}`, title: x.off ? "switched off" : x.uses ? `used ${x.uses}×` : "available", onclick: () => run(`/skills show ${x.name}`) }, x.name, x.uses ? h("span", { class: "n", text: ` ${x.uses}` }) : null))))); }
   if (d.pluginStatus?.length) out.push(sec("Plugins", String(d.pluginStatus.length), ...d.pluginStatus.map((p) => h("div", { class: "small muted", text: p }))));
-  out.push(sec("Workspace", `${d.tools} tools`, kv([["tools", String(d.tools)], ["MCP servers", String(d.mcp)], ["memory notes", String(d.memory)]])));
+  out.push(sec("Workspace", `${d.tools} tools`, kv([["tools", String(d.tools)], ["MCP servers", String(d.mcp)], ["memory notes", String(d.memory)]]),
+    h("div", { class: "row-btns" }, h("button", { class: "btn xs", id: "addToolsBtn", title: "Find and add tools: well-known servers and the MCP Registry (/mcp browse)", disabled: s.running, onclick: () => run("/mcp browse") }, "Add tools…"), h("button", { class: "btn xs", title: "Your MCP servers and their status (/mcp)", onclick: () => run("/mcp") }, "MCP servers"))));
   out.push(sec("Project", s.project, h("div", { class: "small muted wrap", text: s.cwd }),
     h("div", { class: "row-btns" }, h("button", { class: "btn xs", onclick: openProjectPicker }, "Open another…"), window.amnessDesktop ? h("button", { class: "btn xs", onclick: () => window.amnessDesktop.reveal(s.cwd) }, "Show in folder") : null)));
   if (d.tip) out.push(h("div", { class: "tip" }, h("b", { text: "Tip · " }), d.tip));
@@ -682,6 +683,7 @@ async function attachImage(file) {
 }
 input.addEventListener("paste", (e) => { for (const it of e.clipboardData?.items || []) if (it.kind === "file" && it.type.startsWith("image/")) { e.preventDefault(); attachImage(it.getAsFile()); return; } });
 $("attachBtn").onclick = () => $("fileInput").click();
+$("addToolsComposer").onclick = () => { if (!state?.running) run("/mcp browse"); };
 $("fileInput").onchange = (e) => { attachImage(e.target.files[0]); e.target.value = ""; };
 const comp = $("composer");
 document.addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); comp.classList.add("drop"); } });
@@ -837,7 +839,7 @@ function showToolPicker(d) {
   const save = () => answer(d.id, { states, scope: scope.value });
   const m = h("div", { class: "modal wide tp" }, h("header", {}, h("span", { text: "Tools" }), h("span", { class: "sub", text: "what the agent can use" })),
     h("div", { class: "body" }, h("div", { class: "muted small pad", text: "On: listed in every request. On demand: the model finds it with tool_search when it needs it, so it costs almost nothing until then. Off: never used." }), q, list),
-    h("footer", {}, sum, h("span", { class: "spacer" }), h("label", { class: "muted small" }, "Save for ", scope), h("button", { class: "btn", onclick: () => answer(d.id, null) }, "Cancel"), h("button", { class: "btn primary", onclick: save }, "Save")));
+    h("footer", {}, sum, h("button", { class: "btn xs", title: "Find and add tools from well-known servers and the MCP Registry (/mcp browse)", onclick: () => { answer(d.id, null); setTimeout(() => run("/mcp browse"), 60); } }, "＋ Add more tools…"), h("span", { class: "spacer" }), h("label", { class: "muted small" }, "Save for ", scope), h("button", { class: "btn", onclick: () => answer(d.id, null) }, "Cancel"), h("button", { class: "btn primary", onclick: save }, "Save")));
   m.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); if (q.value) { q.value = ""; draw(); } else answer(d.id, null); } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); } });
   modal(m, { onCancel: () => answer(d.id, null) }); dialogOpen = d.id; draw();
 }

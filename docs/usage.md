@@ -435,7 +435,7 @@ These commands show a report in a window: it does not go into the conversation. 
 
 | Command | What it does |
 |---|---|
-| `/mcp`, `/mcp add`, `/mcp remove`, `/mcp enable`, `/mcp disable`, `/mcp reconnect`, `/mcp tools <name>`, `/mcp <command or url>`, `/mcp off` | MCP servers (programs that give the agent more tools): shows each one's status, saves or removes one, switches one off for this project, or attaches one for this session. See [MCP servers](mcp.md). |
+| `/mcp`, `/mcp browse`, `/mcp add`, `/mcp remove`, `/mcp enable`, `/mcp disable`, `/mcp reconnect`, `/mcp tools <name>`, `/mcp <command or url>`, `/mcp off` | MCP servers (programs that give the agent more tools): shows each one's status, saves or removes one, switches one off for this project, or attaches one for this session. See [MCP servers](mcp.md). |
 | `/live` | Opens the browser live view. Diffs stream there. |
 
 ### Appearance and interface

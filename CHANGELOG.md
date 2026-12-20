@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Add tools without knowing commands: `/mcp browse`** (terminal and desktop). Pick a well-known server (Playwright, Context7, GitHub, Filesystem, Sentry, Notion) or search the official MCP Registry by a word like `postgres` or `jira`. Amness shows who published a server and the command it will run, asks before it installs one from the registry, asks for each value the server needs, and connects. Secret values go into your system keychain, and the server's file only says `${NAME}`. In the desktop app: **＋ Tools** under the message box, **Add tools…** in the Inspect panel, and **Add more tools…** in the tool list. See [docs/mcp.md](docs/mcp.md#find-and-add-tools-the-easy-way).
+
 ## 0.15.1 (2026-12-19)
 
 - **Yolo from the keyboard during a run** (terminal). `/mode yolo` was refused while the model was working ("finish or interrupt before running commands"), and shift+tab never reached yolo. Now `/mode` works during a run, and shift+tab cycles ask, auto-edit, plan, yolo. The safety floor still asks in yolo.

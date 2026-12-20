@@ -6,7 +6,21 @@ The same servers work everywhere: in the terminal app, in the desktop app, in `a
 
 ![The /mcp view: two connected servers and one from .mcp.json waiting for trust](images/mcp.png)
 
-## Add a server
+## Find and add tools (the easy way)
+
+You do not need to know a server's command. In the chat, type `/mcp browse`. In the desktop app, click **＋ Tools** under the message box (also in the Inspect panel and in the tool list as **Add more tools…**).
+
+1. Pick a well-known server (Playwright for a browser, Context7 for library docs, GitHub, Filesystem, Sentry, Notion), or choose **Search the MCP Registry** and type a word like `postgres`, `jira` or `slack`. `/mcp browse postgres` searches at once.
+2. If the server can run in more than one way, pick one: a remote server (nothing to install), npx (needs Node.js), uvx (needs uv) or Docker.
+3. For a server from the registry, Amness shows who published it and the exact command, and asks before it installs. The registry checks who published a server, not what it does. Its tools still ask before they change anything.
+4. Amness asks for each value the server needs, such as an API key or a database address. A secret value goes into your system keychain (else `~/.amness/mcp-env.json`, readable only by you). The server's file only says `${NAME}`. A value already set in your environment is not asked for.
+5. Choose where to save it: this project just for you, all your projects, or this project for everyone (`.mcp.json`).
+
+Amness then connects and shows how many tools the server gave. A remote server that needs an account says so: sign in with `/mcp login <name>`.
+
+The search uses the official [MCP Registry](https://registry.modelcontextprotocol.io). It shows only the latest version of each server, and only servers Amness can start. Close name matches come first. Without a network connection, add a server by hand as below.
+
+## Add a server by hand
 
 ```bash
 amness mcp add github https://api.githubcopilot.com/mcp/ -H "Authorization: Bearer ${GITHUB_TOKEN}"
@@ -36,6 +50,7 @@ In the chat:
 | Command | What it does |
 |---|---|
 | `/mcp` | Every server: connected, waiting for trust, switched off or failed (with the error). |
+| `/mcp browse [word]` | Finds a server (well-known ones, or a search of the MCP Registry), asks for the values it needs and adds it. |
 | `/mcp add [--scope …] <name> <url or command…>`, `/mcp remove <name>` | Adds or removes a server, then connects. |
 | `/mcp enable <name>`, `/mcp disable <name>` | On or off for this project. |
 | `/mcp reconnect [name]` | Connects again (after the server restarted, or after you signed in). |

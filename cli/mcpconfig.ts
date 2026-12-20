@@ -58,7 +58,7 @@ export function mcpEntries(cwd: string, o: { trusted: boolean; extra?: McpEntry[
   const off = new Set(loadState().mcpDisabled?.[cwd] ?? []);
   const add = (name: string, raw: McpServerConfig, scope: McpScope, file?: string) => {
     if (seen.has(name)) return;
-    const missing = new Set<string>(), config = expandServer(raw, o.env ?? process.env, missing), bad = mcpConfigProblem(config);
+    const missing = new Set<string>(), config = expandServer(raw, withMcpSecrets(o.env ?? process.env), missing), bad = mcpConfigProblem(config);
     if (bad) { notes.push(`MCP server "${name}"${file ? ` in ${file}` : ""} skipped: ${bad}`); return; }
     if (missing.size) notes.push(`MCP server "${name}": ${[...missing].map((m) => "${" + m + "}").join(", ")} not set`);
     seen.set(name, { name, config, scope, file, disabled: raw.disabled === true || off.has(name), pending: scope === "project" && !o.trusted });
@@ -144,6 +144,27 @@ export const oauthStore = (): OAuthStore => ({
   },
   delete: (k) => { memTokens.delete(k); deleteSecret(`mcp-oauth:${k}`); const all = readAuth(); if (k in all) { delete all[k]; writeFileSync(authFile(), JSON.stringify(all, null, 2), { mode: 0o600 }); } },
 });
+/**
+ * Values for ${NAME} in a server entry that the user typed in /mcp browse: kept like sign-in tokens (keychain, else ~/.amness/mcp-env.json
+ * owner-only, else memory), never in the server's file. The environment wins over a stored value.
+ */
+const memEnv = new Map<string, string>();
+const envFile = () => join(home(), "mcp-env.json");
+const readEnvFile = (): Record<string, string> => { try { return JSON.parse(readFileSync(envFile(), "utf8")); } catch { return {}; } };
+export function getMcpSecret(name: string): string | undefined {
+  if (memEnv.has(name)) return memEnv.get(name);
+  if (backend() === "none") return undefined;
+  return getSecret(`mcp-env:${name}`) ?? readEnvFile()[name];
+}
+export function setMcpSecret(name: string, value: string): "keychain" | "file" | "memory" {
+  memEnv.set(name, value);
+  if (backend() === "none") return "memory";
+  if (setSecret(`mcp-env:${name}`, value)) return "keychain";
+  const all = readEnvFile(); all[name] = value; mkdirSync(home(), { recursive: true }); writeFileSync(envFile(), JSON.stringify(all, null, 2), { mode: 0o600 }); try { chmodSync(envFile(), 0o600); } catch { /* Windows */ }
+  return "file";
+}
+/** The environment, with stored /mcp browse values filled in where a variable is not set. */
+export const withMcpSecrets = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => new Proxy(env, { get: (t, k) => (typeof k === "string" ? t[k] ?? getMcpSecret(k) : undefined) });
 /** The hub options every front end uses: pins, cwd, and the sign-in token of each remote server. */
 export const hubOptions = (cwd: string, more: McpHubOptions = {}): McpHubOptions => ({ cwd, pins: pinStore(), pinKey: pinKeyFor(cwd), tokenFor: (_n, c) => (c.url ? oauthToken(c.url, oauthStore()) : undefined), ...more });
 export const signedIn = (url: string) => !!oauthStore().get(canonicalResource(url));

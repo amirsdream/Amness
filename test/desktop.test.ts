@@ -428,3 +428,19 @@ test("desktop: the work style shows beside the permission mode; Agentic bundles 
     assert.equal((await d.api("/api/state")).json.style, "interactive"); assert.deepEqual(app.harnessOptions(), before);
   } finally { await d.close(); }
 });
+
+test("desktop: Add tools (/mcp browse) opens the same picker as a dialog, with the starters and a registry search, and the search box is an input dialog", async () => {
+  const d = await boot([]);
+  try {
+    await d.api("/api/send", { text: "/mcp browse" });
+    assert.ok(await d.until(() => d.events.some((e) => e.type === "dialog" && e.dialog.kind === "pick" && /Add tools/.test(e.dialog.title))));
+    const pick = d.events.find((e) => e.type === "dialog" && e.dialog.kind === "pick" && /Add tools/.test(e.dialog.title)).dialog;
+    assert.ok(pick.items.some((i: any) => /Playwright/.test(i.label)) && pick.items.some((i: any) => /GitHub/.test(i.label)));
+    await d.api("/api/dialog", { id: pick.id, value: pick.items.findIndex((i: any) => /Search the MCP Registry/.test(i.label)) });
+    assert.ok(await d.until(() => d.events.some((e) => e.type === "dialog" && e.dialog.kind === "input" && /Search the MCP Registry/.test(e.dialog.prompt))));
+    const box = d.events.find((e) => e.type === "dialog" && e.dialog.kind === "input").dialog;
+    await d.api("/api/dialog", { id: box.id, value: null });
+    const ui = readFileSync(join(import.meta.dirname, "../cli/desktop/ui/index.html"), "utf8") + readFileSync(join(import.meta.dirname, "../cli/desktop/ui/app.js"), "utf8");
+    assert.match(ui, /id="addToolsComposer"/); assert.match(ui, /run\("\/mcp browse"\)/);
+  } finally { await d.close(); }
+});

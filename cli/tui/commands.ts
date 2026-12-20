@@ -28,6 +28,7 @@ import { caseFromWorkspace, commitLog, createPr, currentBranch, defaultBase, dif
 import { isTrustedDir, loadState, saveState } from "../state.ts";
 import { KNOWN_CATALOGS, addCatalog, catalogEntries, describeBundle, fetchEntry, fetchExtension, inspectBundle, installBundle, listCatalogs, listInstalled, refreshCatalogs, removeCatalog, removeInstalled, type ExtScope, type ExtSource, type Fetched, type Installed } from "../extensions.ts";
 import { tokenBlocks } from "./tokens.ts";
+import { mcpBrowse } from "./mcpbrowse.ts";
 import type { ReportBlock } from "./report.ts";
 import { THEMES, getTheme, themeNames } from "./themes.ts";
 import { helpLines, renderDiff, toolCall, todoList } from "./view.ts";
@@ -886,7 +887,7 @@ export function buildCommands(): Cmd[] {
       const { execFile } = await import("node:child_process");
       execFile(process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open", [l.url], () => {});
     } },
-    { name: "mcp", help: "MCP servers: /mcp (status) · add [--scope user|project|local] <name> <command…|url> · remove · enable · disable · reconnect · tools <name> · <command…|url> (attach for this session) · off", args: "<command>", run: async (a, arg) => {
+    { name: "mcp", help: "MCP servers: /mcp (status) · browse [word] (find and add tools: well-known servers and the MCP Registry) · add [--scope user|project|local] <name> <command…|url> · remove · enable · disable · reconnect · tools <name> · <command…|url> (attach for this session) · off", args: "<command>", run: async (a, arg) => {
       const words = arg.trim().split(/\s+/).filter(Boolean), sub = words[0] ?? "";
       if (!sub || sub === "list") {
         const rows = a.mcpHub?.rows() ?? [], dot = (st: string) => st === "connected" ? green("●") : st === "connecting" ? yellow("◌") : st === "disabled" ? dim("○") : st === "pending" ? yellow("⏸") : red("✗");
@@ -894,8 +895,9 @@ export function buildCommands(): Cmd[] {
           detail: [`${SCOPE_TEXT[r.scope]} · ${r.transport}${r.era ? ` ${r.era}` : ""} · ${r.status === "connected" ? `${r.tools} tools` : r.status === "pending" ? "waits for /trust" : r.status}`, r.target, r.error, r.status === "needs-login" ? `sign in: /mcp login ${r.name}` : "", r.changed.length ? `${r.changed.length} changed tool(s) held back: /mcp approve ${r.name}` : "", Object.keys(r.warnings).length ? `⚠ ${Object.keys(r.warnings).length} tool description(s) look suspicious: /mcp tools ${r.name}` : ""].filter(Boolean).join("\n") }));
         for (const m of a.mcp) items.push({ label: m.cmd, tone: "ok", detail: `this session · ${m.tools.length} tools` });
         return void a.report("MCP servers", [items.length ? { kind: "list", items } : { kind: "text", text: "No MCP servers attached or configured.", tone: "muted" }, ...(a.mcpNotes.length ? [{ kind: "list" as const, title: "Notes", items: a.mcpNotes.map((n) => ({ label: n, tone: "warn" as const })) }] : []),
-          { kind: "note", text: items.length ? "/mcp tools <name> · /mcp disable <name> · /mcp add <name> <command | url>" : "/mcp add github https://api.githubcopilot.com/mcp/ · /mcp add fs npx -y @modelcontextprotocol/server-filesystem . · or a .mcp.json in the project (Claude Code's format)" }]);
+          { kind: "note", text: items.length ? "/mcp browse adds more tools · /mcp tools <name> · /mcp disable <name> · /mcp add <name> <command | url>" : "/mcp browse finds and adds tools for you · /mcp add github https://api.githubcopilot.com/mcp/ · /mcp add fs npx -y @modelcontextprotocol/server-filesystem . · or a .mcp.json in the project (Claude Code's format)" }]);
       }
+      if (sub === "browse" || sub === "search" || sub === "install") return void (await mcpBrowse(a, words.slice(1).join(" ")));
       if (sub === "login" || sub === "logout") {
       const r = a.mcpHub?.rows().find((x) => x.name === words[1]); if (!r) return void a.say(`usage: /mcp ${sub} <name> (a remote server from /mcp)`, dim);
       const e = mcpEntries(a.cwd, { trusted: a.projectTrusted() }).entries.find((x) => x.name === r.name);
